@@ -1,0 +1,29 @@
+program: src/wandb_sweep_wrapper_multi_seed.py
+method: random
+metric:
+  goal: maximize
+  name: test_return_mean
+
+parameters:
+  config:
+    value: qmix_rware
+  env-config:
+    value: "gymma" 
+  env_args.key:
+    value: "rware:rware-tiny-4ag-v2"
+  env_args.time_limit:
+    value: 500 
+  name:
+    value: qmix_rware
+  t_max: 
+    value: 400000
+  epsilon_anneal_time: 
+    values: [50000, 100000, 200000]
+  lr: 
+    distribution: uniform
+    max: 0.001 
+    min: 0.0001
+  use_rnn: 
+    values: [True, False]
+  save_model: 
+    value: False

@@ -4,6 +4,10 @@ import sys
 from .multiagentenv import MultiAgentEnv
 from .gymma import GymmaWrapper
 from .smaclite_wrapper import SMACliteWrapper
+from .gym_multigrid_wrapper import GymMultiGridWrapper
+from .n_step_matrix_game import register_n_step_matrix_game
+from .stage_gate_mmdp import register_stage_gate_mmdp
+# from .maee_wrapper import MAEEWrapper
 
 
 if sys.platform == "linux":
@@ -58,3 +62,15 @@ def register_smacv2():
         return SMACv2Wrapper(**kwargs)
 
     REGISTRY["sc2v2"] = smacv2_fn
+
+def gym_multigrid_fn(**kwargs) -> MultiAgentEnv:
+    return GymMultiGridWrapper(**kwargs)
+
+REGISTRY["gym_multigrid"] = gym_multigrid_fn
+register_n_step_matrix_game()
+register_stage_gate_mmdp()
+
+# def maee_fn(**kwargs) -> MultiAgentEnv:
+#     return MAEEWrapper(**kwargs)
+
+# REGISTRY["maee"] = maee_fn

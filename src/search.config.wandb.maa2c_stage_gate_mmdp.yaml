@@ -1,0 +1,31 @@
+program: src/wandb_sweep_wrapper_multi_seed.py
+method: random
+metric:
+  name: stage_gate_mean_eval_return
+  goal: maximize
+
+parameters:
+  config:
+    value: maa2c_stage_gate_mmdp
+  env-config:
+    value: stage_gate_mmdp
+  env_args.n_agents:
+    value: 10
+  name:
+    value: maa2c_stage_gate_mmdp
+  test_interval:
+    value: 5000
+  t_max:
+    value: 1500000
+  lr:
+    distribution: uniform
+    min: 0.0001
+    max: 0.001
+  hidden_dim:
+    values: [32, 64]
+  entropy_coef:
+    distribution: uniform
+    min: 0.001
+    max: 0.01
+  q_nstep:
+    values: [5, 10]

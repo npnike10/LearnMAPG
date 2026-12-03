@@ -1,3 +1,4 @@
+from contextlib import ExitStack
 import datetime
 import os
 from os.path import dirname, abspath
@@ -7,6 +8,7 @@ import time
 import threading
 from types import SimpleNamespace as SN
 
+import numpy as np
 import torch as th
 
 from controllers import REGISTRY as mac_REGISTRY
@@ -96,6 +98,11 @@ def evaluate_sequential(args, runner):
 
 
 def run_sequential(args, logger):
+    with ExitStack() as resources:
+        return _run_sequential(args, logger, resources)
+
+
+def _run_sequential(args, logger, resources):
     # Init runner so we can get env info
     runner = r_REGISTRY[args.runner](args=args, logger=logger)
 
@@ -104,6 +111,14 @@ def run_sequential(args, logger):
     args.n_agents = env_info["n_agents"]
     args.n_actions = env_info["n_actions"]
     args.state_shape = env_info["state_shape"]
+    args.episode_limit = env_info["episode_limit"]
+    if getattr(args, "use_lbf_ground_truth_reward", False):
+        assert env_info.get(
+            "lbf_gt_reward_available", False
+        ), "LBF ground-truth reward requires an LBF env exposing internal state."
+        args.lbf_field_shape = tuple(env_info["lbf_field_shape"])
+        args.lbf_reward_penalty = env_info["lbf_penalty"]
+        args.lbf_normalize_reward = env_info["lbf_normalize_reward"]
 
     # Default/Base scheme
     scheme = {
@@ -122,6 +137,29 @@ def run_sequential(args, logger):
         scheme["reward"] = {"vshape": (1,)}
     else:
         scheme["reward"] = {"vshape": (args.n_agents,)}
+    if getattr(args, "use_lbf_ground_truth_reward", False):
+        field_flat = int(np.prod(args.lbf_field_shape))
+        scheme.update(
+            {
+                "lbf_field": {"vshape": (field_flat,), "dtype": th.int32},
+                "lbf_agent_positions": {
+                    "vshape": (args.n_agents, 2),
+                    "dtype": th.int32,
+                },
+                "lbf_agent_levels": {"vshape": (args.n_agents,), "dtype": th.int32},
+                "lbf_food_spawned": {"vshape": (1,)},
+            }
+        )
+    if args.learner == "learnmaa2c_neural_gt_learner":
+        scheme["warmup_transition"] = {"vshape": (1,), "dtype": th.uint8}
+    if args.learner == "learnmaa2c_neural_gt_learner" or (
+        args.learner == "drmaa2c_gt_learner"
+        and getattr(args, "ground_truth_reward_oracle", None) in {"rware", "lbf"}
+    ):
+        args.reward_oracle_spec = env_info.get("reward_oracle_spec")
+        args.reward_oracle_limit = env_info.get("reward_oracle_limit")
+        if args.reward_oracle_spec:
+            scheme["reward_oracle_context"] = {"vshape": (args.reward_oracle_spec['length'],), "dtype": th.float64}
     groups = {"agents": args.n_agents}
     preprocess = {"actions": ("actions_onehot", [OneHot(out_dim=args.n_actions)])}
 
@@ -142,6 +180,8 @@ def run_sequential(args, logger):
 
     # Learner
     learner = le_REGISTRY[args.learner](mac, buffer.scheme, logger, args)
+    if hasattr(learner, "close"):
+        resources.callback(learner.close)
 
     if args.use_cuda:
         learner.cuda()
@@ -174,7 +214,7 @@ def run_sequential(args, logger):
 
         logger.console_logger.info("Loading model from {}".format(model_path))
         learner.load_models(model_path)
-        runner.t_env = timestep_to_load
+        runner.t_env = getattr(learner, "restored_t_env", timestep_to_load)
 
         if args.evaluate or args.save_replay:
             runner.log_train_stats_t = runner.t_env
@@ -194,6 +234,11 @@ def run_sequential(args, logger):
     last_time = start_time
 
     logger.console_logger.info("Beginning training for {} timesteps".format(args.t_max))
+
+    if getattr(args, "test_initial", False) and runner.t_env == 0:
+        for _ in range(max(1, args.test_nepisode // runner.batch_size)):
+            runner.run(test_mode=True)
+        last_test_T = 0
 
     while runner.t_env <= args.t_max:
         # Run for a whole episode at a time
@@ -262,6 +307,12 @@ def run_sequential(args, logger):
             logger.log_stat("episode", episode, runner.t_env)
             logger.print_recent_stats()
             last_log_T = runner.t_env
+
+    if getattr(args, "test_final", False):
+        logger.log_stat("training_elapsed_seconds", time.time() - start_time, runner.t_env)
+    if getattr(args, "test_final", False) and last_test_T != runner.t_env:
+        for _ in range(max(1, args.test_nepisode // runner.batch_size)):
+            runner.run(test_mode=True)
 
     runner.close_env()
     logger.console_logger.info("Finished Training")

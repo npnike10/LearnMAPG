@@ -1,5 +1,7 @@
 # code heavily adapted from https://github.com/AnujMahajanOxf/MAVEN
 import copy
+from collections import deque
+from statistics import stdev
 
 import torch as th
 from torch.optim import Adam
@@ -7,6 +9,7 @@ from torch.optim import Adam
 from components.episode_buffer import EpisodeBatch
 from components.standarize_stream import RunningMeanStd
 from modules.critics import REGISTRY as critic_resigtry
+from utils.pg_diagnostics import PolicyGradientDiagnostics
 
 
 class ActorCriticLearner:
@@ -29,6 +32,10 @@ class ActorCriticLearner:
         self.last_target_update_step = 0
         self.critic_training_steps = 0
         self.log_stats_t = -self.args.learner_log_interval - 1
+        norm_window = getattr(args, "agent_grad_norm_std_window", 100)
+        if not isinstance(norm_window, int) or isinstance(norm_window, bool) or norm_window < 2:
+            raise ValueError("agent_grad_norm_std_window must be an integer >= 2.")
+        self._actor_grad_norms = deque(maxlen=norm_window)
 
         device = "cuda" if args.use_cuda else "cpu"
         if self.args.standardise_returns:
@@ -36,9 +43,11 @@ class ActorCriticLearner:
         if self.args.standardise_rewards:
             rew_shape = (1,) if self.args.common_reward else (self.n_agents,)
             self.rew_ms = RunningMeanStd(shape=rew_shape, device=device)
+        self._pg_diagnostics = PolicyGradientDiagnostics(args, logger)
 
     def train(self, batch: EpisodeBatch, t_env: int, episode_num: int):
         # Get the relevant quantities
+        self._pg_diagnostics.begin_update(self, batch, t_env)
 
         rewards = batch["reward"][:, :-1]
         actions = batch["actions"][:, :]
@@ -103,7 +112,10 @@ class ActorCriticLearner:
         grad_norm = th.nn.utils.clip_grad_norm_(
             self.agent_params, self.args.grad_norm_clip
         )
+        self._record_actor_grad_norm(grad_norm, t_env)
+        self._pg_diagnostics.before_actor_step(self)
         self.agent_optimiser.step()
+        self._pg_diagnostics.after_actor_step(self)
 
         self.critic_training_steps += 1
         if (
@@ -144,8 +156,20 @@ class ActorCriticLearner:
             )
             self.log_stats_t = t_env
 
+    def _record_actor_grad_norm(self, grad_norm, t_env):
+        """Track every real actor update's full-loss L2 norm, before clipping."""
+        # clip_grad_norm_ returns the original norm, although .grad is now clipped.
+        self._actor_grad_norms.append(grad_norm.item())
+        if (len(self._actor_grad_norms) >= 2
+                and t_env - self.log_stats_t >= self.args.learner_log_interval):
+            self.logger.log_stat("agent_grad_norm_std", stdev(self._actor_grad_norms), t_env)
+
     def train_critic_sequential(self, critic, target_critic, batch, rewards, mask):
         # Optimise critic
+        return_stats_before = (
+            copy.deepcopy(self.ret_ms)
+            if self._pg_diagnostics.pending and self.args.standardise_returns else None
+        )
         with th.no_grad():
             target_vals = target_critic(batch)
             target_vals = target_vals.squeeze(3)
@@ -173,6 +197,9 @@ class ActorCriticLearner:
 
         v = critic(batch)[:, :-1].squeeze(3)
         td_error = target_returns.detach() - v
+        # The actor uses this cached pre-optimizer critic prediction, not a new
+        # prediction from the updated critic. Capture both return-stat transforms.
+        self._pg_diagnostics.capture_and_run(self, return_stats_before)
         masked_td_error = td_error * mask
         loss = (masked_td_error**2).sum() / mask.sum()
 

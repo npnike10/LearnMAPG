@@ -1,4 +1,5 @@
 from functools import partial
+from .neural_warmup import warmup_actions
 from multiprocessing import Pipe, Process
 
 import numpy as np
@@ -94,13 +95,33 @@ class ParallelRunner:
             parent_conn.send(("reset", None))
 
         pre_transition_data = {"state": [], "avail_actions": [], "obs": []}
+        if "lbf_field" in self.scheme:
+            pre_transition_data.update(
+                {
+                    "lbf_field": [],
+                    "lbf_agent_positions": [],
+                    "lbf_agent_levels": [],
+                    "lbf_food_spawned": [],
+                }
+            )
+        contexts = []
         # Get the obs, state and avail_actions back
         for parent_conn in self.parent_conns:
             data = parent_conn.recv()
+            if 'reward_oracle_context' in data: contexts.append(data['reward_oracle_context'])
             pre_transition_data["state"].append(data["state"])
             pre_transition_data["avail_actions"].append(data["avail_actions"])
             pre_transition_data["obs"].append(data["obs"])
+            if "lbf_field" in self.scheme:
+                pre_transition_data["lbf_field"].append(data["lbf_field"])
+                pre_transition_data["lbf_agent_positions"].append(
+                    data["lbf_agent_positions"]
+                )
+                pre_transition_data["lbf_agent_levels"].append(data["lbf_agent_levels"])
+                pre_transition_data["lbf_food_spawned"].append(data["lbf_food_spawned"])
 
+        if 'reward_oracle_context' in self.scheme:
+            pre_transition_data['reward_oracle_context'] = contexts
         self.batch.update(pre_transition_data, ts=0)
 
         self.t = 0
@@ -134,6 +155,16 @@ class ParallelRunner:
                 bs=envs_not_terminated,
                 test_mode=test_mode,
             )
+            real_envs = [idx for idx in envs_not_terminated if not terminated[idx]]
+            warmup = None
+            if 'warmup_transition' in self.scheme:
+                positions = [envs_not_terminated.index(idx) for idx in real_envs]
+                selected, warmup = warmup_actions(actions[positions], self.batch['avail_actions'][real_envs,self.t],
+                    self.t_env+self.env_steps_this_run, self.args, test_mode)
+                actions = actions.clone()
+                actions[positions] = selected
+                if real_envs:
+                    self.batch.update({'warmup_transition': warmup[:,None]}, bs=real_envs, ts=self.t, mark_filled=False)
             cpu_actions = actions.to("cpu").numpy()
 
             # Update the actions taken
@@ -166,11 +197,24 @@ class ParallelRunner:
             post_transition_data = {"reward": [], "terminated": []}
             # Data for the next step we will insert in order to select an action
             pre_transition_data = {"state": [], "avail_actions": [], "obs": []}
+            if "lbf_field" in self.scheme:
+                pre_transition_data.update(
+                    {
+                        "lbf_field": [],
+                        "lbf_agent_positions": [],
+                        "lbf_agent_levels": [],
+                        "lbf_food_spawned": [],
+                    }
+                )
 
+            if 'reward_oracle_context' in self.scheme:
+                pre_transition_data['reward_oracle_context'] = []
             # Receive data back for each unterminated env
             for idx, parent_conn in enumerate(self.parent_conns):
                 if not terminated[idx]:
                     data = parent_conn.recv()
+                    if 'reward_oracle_context' in self.scheme:
+                        pre_transition_data['reward_oracle_context'].append(data['reward_oracle_context'])
                     # Remaining data for this current timestep
                     post_transition_data["reward"].append((data["reward"],))
 
@@ -193,6 +237,17 @@ class ParallelRunner:
                     pre_transition_data["state"].append(data["state"])
                     pre_transition_data["avail_actions"].append(data["avail_actions"])
                     pre_transition_data["obs"].append(data["obs"])
+                    if "lbf_field" in self.scheme:
+                        pre_transition_data["lbf_field"].append(data["lbf_field"])
+                        pre_transition_data["lbf_agent_positions"].append(
+                            data["lbf_agent_positions"]
+                        )
+                        pre_transition_data["lbf_agent_levels"].append(
+                            data["lbf_agent_levels"]
+                        )
+                        pre_transition_data["lbf_food_spawned"].append(
+                            data["lbf_food_spawned"]
+                        )
 
             # Add post_transiton data into the batch
             self.batch.update(
@@ -299,27 +354,39 @@ def env_worker(remote, env_fn):
             state = env.get_state()
             avail_actions = env.get_avail_actions()
             obs = env.get_obs()
-            remote.send(
-                {
-                    # Data for the next timestep needed to pick an action
-                    "state": state,
-                    "avail_actions": avail_actions,
-                    "obs": obs,
-                    # Rest of the data for the current timestep
-                    "reward": reward,
-                    "terminated": terminated,
-                    "info": env_info,
-                }
-            )
+            step_payload = {
+                # Data for the next timestep needed to pick an action
+                "state": state,
+                "avail_actions": avail_actions,
+                "obs": obs,
+                # Rest of the data for the current timestep
+                "reward": reward,
+                "terminated": terminated,
+                "info": env_info,
+            }
+            if hasattr(env, "get_lbf_ground_truth_state"):
+                lbf_data = env.get_lbf_ground_truth_state()
+                if lbf_data is not None:
+                    step_payload.update(lbf_data)
+            if hasattr(env, 'get_reward_oracle_context'):
+                context = env.get_reward_oracle_context()
+                if context is not None: step_payload['reward_oracle_context'] = context
+            remote.send(step_payload)
         elif cmd == "reset":
             env.reset()
-            remote.send(
-                {
-                    "state": env.get_state(),
-                    "avail_actions": env.get_avail_actions(),
-                    "obs": env.get_obs(),
-                }
-            )
+            reset_payload = {
+                "state": env.get_state(),
+                "avail_actions": env.get_avail_actions(),
+                "obs": env.get_obs(),
+            }
+            if hasattr(env, "get_lbf_ground_truth_state"):
+                lbf_data = env.get_lbf_ground_truth_state()
+                if lbf_data is not None:
+                    reset_payload.update(lbf_data)
+            if hasattr(env, 'get_reward_oracle_context'):
+                context = env.get_reward_oracle_context()
+                if context is not None: reset_payload['reward_oracle_context'] = context
+            remote.send(reset_payload)
         elif cmd == "close":
             env.close()
             remote.close()

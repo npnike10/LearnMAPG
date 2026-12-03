@@ -1,0 +1,26 @@
+{
+    // Use IntelliSense to learn about possible attributes.
+    // Hover to view descriptions of existing attributes.
+    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "LearnMAA2C on StageGate",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/src/main.py",
+            "console": "integratedTerminal",
+            "args": [
+                "--config=learnmaa2c_gt_stage_gate_mmdp",
+                "--env-config=stage_gate_mmdp",
+                "with",
+                "env_args.time_limit=8",
+                "env_args.n_agents=3",
+                "t_max=16",
+                "use_cuda=False",
+                "use_wandb=False",
+                "save_model=False"
+            ]
+        }
+    ]
+}

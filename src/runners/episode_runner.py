@@ -1,4 +1,5 @@
 from functools import partial
+from .neural_warmup import warmup_actions
 
 import numpy as np
 
@@ -81,7 +82,21 @@ class EpisodeRunner:
                 "avail_actions": [self.env.get_avail_actions()],
                 "obs": [self.env.get_obs()],
             }
+            if "lbf_field" in self.batch.scheme and hasattr(
+                self.env, "get_lbf_ground_truth_state"
+            ):
+                lbf_data = self.env.get_lbf_ground_truth_state()
+                pre_transition_data.update(
+                    {
+                        "lbf_field": [lbf_data["lbf_field"]],
+                        "lbf_agent_positions": [lbf_data["lbf_agent_positions"]],
+                        "lbf_agent_levels": [lbf_data["lbf_agent_levels"]],
+                        "lbf_food_spawned": [lbf_data["lbf_food_spawned"]],
+                    }
+                )
 
+            if 'reward_oracle_context' in self.batch.scheme:
+                pre_transition_data['reward_oracle_context'] = [self.env.get_reward_oracle_context()]
             self.batch.update(pre_transition_data, ts=self.t)
 
             # Pass the entire batch of experiences up till now to the agents
@@ -90,6 +105,10 @@ class EpisodeRunner:
                 self.batch, t_ep=self.t, t_env=self.t_env, test_mode=test_mode
             )
 
+            if 'warmup_transition' in self.batch.scheme:
+                actions, warmup = warmup_actions(actions, self.batch['avail_actions'][:,self.t],
+                    self.t_env+self.t, self.args, test_mode)
+                self.batch.update({'warmup_transition': warmup[:,None]}, ts=self.t, mark_filled=False)
             _, reward, terminated, truncated, env_info = self.env.step(actions[0])
             terminated = terminated or truncated
             if test_mode and self.args.render:
@@ -114,8 +133,22 @@ class EpisodeRunner:
             "avail_actions": [self.env.get_avail_actions()],
             "obs": [self.env.get_obs()],
         }
+        if "lbf_field" in self.batch.scheme and hasattr(
+            self.env, "get_lbf_ground_truth_state"
+        ):
+            lbf_data = self.env.get_lbf_ground_truth_state()
+            last_data.update(
+                {
+                    "lbf_field": [lbf_data["lbf_field"]],
+                    "lbf_agent_positions": [lbf_data["lbf_agent_positions"]],
+                    "lbf_agent_levels": [lbf_data["lbf_agent_levels"]],
+                    "lbf_food_spawned": [lbf_data["lbf_food_spawned"]],
+                }
+            )
         if test_mode and self.args.render:
             print(f"Episode return: {episode_return}")
+        if 'reward_oracle_context' in self.batch.scheme:
+            last_data['reward_oracle_context'] = [self.env.get_reward_oracle_context()]
         self.batch.update(last_data, ts=self.t)
 
         # Select actions in the last stored state

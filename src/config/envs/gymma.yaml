@@ -4,6 +4,11 @@ env_args:
   key: null
   time_limit: 100
   pretrained_wrapper: null
+  # render_mode: "rgb_array"
+
+  # n_agents: 3
+  # N: 3
+  # num_adversaries: 3
 
 test_greedy: True
 test_nepisode: 100

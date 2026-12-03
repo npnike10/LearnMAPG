@@ -1,0 +1,33 @@
+# Difference-reward MAA2C-GT configuration for StageGateMMDP-v0.
+
+action_selector: "soft_policies"
+mask_before_softmax: True
+
+runner: "parallel"
+
+buffer_size: 10
+batch_size_run: 10
+batch_size: 10
+
+target_update_interval_or_tau: 200
+
+lr: 0.00083
+hidden_dim: 32
+
+obs_agent_id: True
+obs_last_action: False
+obs_individual_obs: False
+
+agent_output_type: "pi_logits"
+learner: "drmaa2c_gt_learner"
+ground_truth_reward_oracle: "stage_gate_mmdp"
+entropy_coef: 0.0016
+use_rnn: False
+standardise_returns: False
+standardise_rewards: False
+q_nstep: 5
+critic_type: "cv_critic"
+
+name: "drmaa2c_gt_stage_gate_mmdp"
+
+t_max: 1550000

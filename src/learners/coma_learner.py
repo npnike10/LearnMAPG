@@ -204,9 +204,7 @@ class COMALearner:
                     nstep_return_t += self.args.gamma**step * rewards[:, t] * mask[:, t]
                     nstep_return_t += self.args.gamma ** (step + 1) * values[:, t + 1]
                 else:
-                    nstep_return_t += (
-                        self.args.gamma ** (step) * rewards[:, t] * mask[:, t]
-                    )
+                    nstep_return_t += (self.args.gamma ** (step) * rewards[:, t] * mask[:, t])
             nstep_values[:, t_start, :] = nstep_return_t
         return nstep_values
 

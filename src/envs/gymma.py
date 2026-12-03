@@ -8,8 +8,15 @@ import numpy as np
 
 from .multiagentenv import MultiAgentEnv
 from .wrappers import FlattenObservation
-from .pz_wrapper import PettingZooWrapper  # noqa
+from .lbforaging_custom import register_custom_lbforaging_envs
 import envs.pretrained as pretrained  # noqa
+
+try:
+    from .pz_wrapper import PettingZooWrapper  # noqa
+except ImportError:
+    warnings.warn(
+        "PettingZoo is not installed, so these environments will not be available! To install, run `pip install pettingzoo`"
+    )
 
 
 class GymmaWrapper(MultiAgentEnv):
@@ -21,8 +28,14 @@ class GymmaWrapper(MultiAgentEnv):
         seed,
         common_reward,
         reward_scalarisation,
+        neural_reward_context=False,
         **kwargs,
     ):
+        if "Foraging" in key:
+            register_custom_lbforaging_envs()
+
+        if key == "StageGateMMDP-v0":
+            kwargs.setdefault("time_limit", time_limit)
         self._env = gym.make(f"{key}", **kwargs)
         self._env = TimeLimit(self._env, max_episode_steps=time_limit)
         self._env = FlattenObservation(self._env)
@@ -56,6 +69,12 @@ class GymmaWrapper(MultiAgentEnv):
                 raise ValueError(
                     f"Invalid reward_scalarisation: {reward_scalarisation} (only support 'sum' or 'mean')"
                 )
+        self._is_micro_lbf = key.split(":")[-1] == "Foraging-micro-4x4-2p-1f-coop-v3"
+        self._is_lbf = "Foraging" in key
+        self.neural_reward_spec = None
+        if neural_reward_context:
+            from utils.neural_reward_oracles import context_spec
+            self.neural_reward_spec = context_spec(self._env.unwrapped)
 
     def _pad_observation(self, obs):
         return [
@@ -83,6 +102,9 @@ class GymmaWrapper(MultiAgentEnv):
 
         if isinstance(done, Iterable):
             done = all(done)
+        if self._is_micro_lbf:
+            truncated = bool(truncated and not done)
+            self._info["episode_limit"] = truncated
         return self._obs, reward, done, truncated, self._info
 
     def get_obs(self):
@@ -105,6 +127,46 @@ class GymmaWrapper(MultiAgentEnv):
         if hasattr(self._env.unwrapped, "state_size"):
             return self._env.unwrapped.state_size
         return self.n_agents * flatdim(self.longest_observation_space)
+
+    def get_env_info(self):
+        env_info = super().get_env_info()
+        if self._is_lbf and hasattr(self._env.unwrapped, "field"):
+            field_shape = tuple(int(x) for x in self._env.unwrapped.field.shape)
+            env_info.update(
+                {
+                    "lbf_gt_reward_available": True,
+                    "lbf_field_shape": field_shape,
+                    "lbf_penalty": float(getattr(self._env.unwrapped, "penalty", 0.0)),
+                    "lbf_normalize_reward": bool(
+                        getattr(self._env.unwrapped, "_normalize_reward", True)
+                    ),
+                }
+            )
+        if self.neural_reward_spec:
+            env_info['reward_oracle_spec'] = self.neural_reward_spec
+            raw = self._env.unwrapped
+            env_info['reward_oracle_limit'] = getattr(raw, '_max_episode_steps', getattr(raw, 'max_steps', None))
+        return env_info
+
+    def get_reward_oracle_context(self):
+        if self.neural_reward_spec is None:
+            return None
+        from utils.neural_reward_oracles import capture_context
+        return capture_context(self._env.unwrapped, self.neural_reward_spec)
+
+    def get_lbf_ground_truth_state(self):
+        if not self._is_lbf or not hasattr(self._env.unwrapped, "players"):
+            return None
+
+        env = self._env.unwrapped
+        positions = np.array([p.position for p in env.players], dtype=np.int32)
+        levels = np.array([p.level for p in env.players], dtype=np.int32)
+        return {
+            "lbf_field": env.field.reshape(-1).astype(np.int32, copy=True),
+            "lbf_agent_positions": positions,
+            "lbf_agent_levels": levels,
+            "lbf_food_spawned": np.array([float(env._food_spawned)], dtype=np.float32),
+        }
 
     def get_avail_actions(self):
         avail_actions = []

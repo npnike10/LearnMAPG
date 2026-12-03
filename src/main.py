@@ -29,7 +29,6 @@ ex.logger = logger
 ex.captured_out_filter = apply_backspaces_and_linefeeds
 
 results_path = os.path.join(dirname(dirname(abspath(__file__))), "results")
-# results_path = "/home/ubuntu/data"
 
 
 @ex.main
@@ -100,6 +99,12 @@ if __name__ == "__main__":
         except yaml.YAMLError as exc:
             assert False, "default.yaml error: {}".format(exc)
 
+    if os.environ.get("MAPG_USE_WANDB"):
+        config_dict["use_wandb"] = os.environ["MAPG_USE_WANDB"].lower() in ("true", "1", "yes")
+    for key, variable in (("wandb_team", "WANDB_ENTITY"), ("wandb_project", "WANDB_PROJECT")):
+        if os.environ.get(variable):
+            config_dict[key] = os.environ[variable]
+
     # Load algorithm and env base configs
     env_config = _get_config(params, "--env-config", "envs")
     alg_config = _get_config(params, "--config", "algs")
@@ -127,7 +132,6 @@ if __name__ == "__main__":
         results_path, f"sacred/{config_dict['name']}/{map_name}"
     )
 
-    # ex.observers.append(MongoObserver(db_name="marlbench")) #url='172.31.5.187:27017'))
     ex.observers.append(FileStorageObserver.create(file_obs_path))
     # ex.observers.append(MongoObserver())
 

@@ -1,0 +1,14 @@
+env: "maee"
+
+env_args:
+  key: "PrisonersBuddy"
+  n_agents: 3
+  time_limit: 50
+  choosing_period: 5
+  agent_identity_dim: 8
+  common_reward: False
+  reward_scalarisation: "sum"
+  mutual_cooperate_rew: 2
+  defected_against_rew: -2
+  successful_defect_rew: 1
+  rusp_args: {}

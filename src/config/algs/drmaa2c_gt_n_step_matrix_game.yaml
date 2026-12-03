@@ -1,0 +1,33 @@
+# Difference-reward MAA2C with ground-truth rewards parameters.
+
+action_selector: "soft_policies"
+mask_before_softmax: True
+
+runner: "parallel"
+
+buffer_size: 128
+batch_size_run: 128
+batch_size: 128
+
+target_update_interval_or_tau: 0.01
+
+lr: 0.0007
+hidden_dim: 64
+
+obs_agent_id: True
+obs_last_action: False
+obs_individual_obs: False
+
+agent_output_type: "pi_logits"
+learner: "drmaa2c_gt_learner"
+ground_truth_reward_oracle: "n_step_matrix_game"
+entropy_coef: 0.01
+use_rnn: True
+standardise_returns: False
+standardise_rewards: True
+q_nstep: 5
+critic_type: "cv_critic"
+
+name: "drmaa2c_gt"
+
+t_max: 20050000

@@ -1,0 +1,35 @@
+program: src/wandb_sweep_wrapper_multi_seed.py
+method: random
+metric:
+  goal: maximize
+  name: test_return_mean
+
+parameters:
+  config:
+    value: drreinforcer 
+  env-config:
+    value: "gymma" 
+  env_args.key:
+    value: "lbforaging:Foraging-15x15-3p-5f-v3"
+  env_args.time_limit:
+    value: 50
+  # env-config:
+  #   value: sc2
+  # env_args.map_name:
+  #   value: 3s5z
+  name:
+    value: drreinforcer
+  t_max: 
+    value: 1050000
+  epsilon_anneal_time: 
+    values: [50000, 100000, 200000]
+  lr:  
+    distribution: uniform
+    max: 0.001 
+    min: 0.0001
+  reward_lr: 
+    distribution: uniform
+    max: 0.001 
+    min: 0.0001
+  use_rnn: 
+    values: [True, False]

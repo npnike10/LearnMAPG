@@ -1,0 +1,42 @@
+program: src/wandb_sweep_wrapper_multi_seed.py
+method: random
+metric:
+  goal: maximize
+  name: test_return_mean
+
+parameters:
+  config:
+    value: coma
+  env-config:
+    value: "gymma" 
+  env_args.key:
+    value: "lbforaging:Foraging-15x15-3p-5f-v3"
+  env_args.time_limit:
+    value: 50
+  # env-config:
+  #   value: sc2
+  # env_args.map_name:
+  #   value: 3s5z
+  name:
+    value: coma
+  t_max: 
+    value: 1050000
+  hidden_dim: 
+    values: [64, 128]
+  lr: 
+    distribution: uniform
+    max: 0.001 
+    min: 0.0001
+  standardise_rewards: 
+    values: [True, False]
+  use_rnn: 
+    values: [True, False]
+  target_update_interval_or_tau: 
+    values: [200, 0.01]
+  entropy_coef: 
+    distribution: uniform
+    max: 0.01 
+    min: 0.001
+  q_nstep: 
+    values: [5, 10]
+    

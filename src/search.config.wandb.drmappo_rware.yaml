@@ -1,0 +1,37 @@
+program: src/wandb_sweep_wrapper_multi_seed.py
+method: random
+metric:
+  name: test_return_mean
+  goal: maximize
+
+parameters:
+  config:
+    value: drmappo_rware 
+  env-config:
+    value: "gymma" 
+  env_args.time_limit:
+    value: 500 
+  env_args.key:
+    value: "rware:rware-tiny-4ag-v2"
+  name:
+    value: drmappo_rware
+  t_max: 
+    value: 4000000
+  hidden_dim: 
+    values: [64, 128]
+  lr: 
+    distribution: uniform
+    max: 0.001 
+    min: 0.0001
+  lr_R: 
+    distribution: uniform
+    max: 0.001 
+    min: 0.0001
+  use_rnn: 
+    values: [True, False]
+  entropy_coef: 
+    distribution: uniform
+    max: 0.01 
+    min: 0.001
+  save_model: 
+    value: False
