@@ -29,3 +29,6 @@ REGISTRY["pac_dcg_learner"] = PACDCGLearner
 REGISTRY["drmappo_learner"] = DRMAPPOLearner
 REGISTRY["drmaa2c_gt_learner"] = DRMAA2CGTLearner
 REGISTRY["learnmaa2c_gt_learner"] = LearnMAA2CGTLearner
+
+from .learnmaa2c_neural_gt_learner import LearnMAA2CNeuralGTLearner
+REGISTRY["learnmaa2c_neural_gt_learner"] = LearnMAA2CNeuralGTLearner
