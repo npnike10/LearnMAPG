@@ -88,3 +88,16 @@ stage action; it returns `n_agents` for `sum` scalarisation and `1.0` for
 `mean`, matching `GymmaWrapper` exactly. Its nonterminal stages are indexed
 `0` through `N - 1`; terminal is encoded as `N` and is not an agent or action
 index.
+
+## RWARE context oracle
+
+RWARE uses the shared factory with `ground_truth_reward_oracle: rware` and
+`env_args.neural_reward_context: true`. Its oracle accepts a third argument,
+`context`, containing reward-only physical metadata absent from the stored state.
+This metadata is never an actor or critic input. DRMAA2C queries only valid
+pre-transition rows, including transitions ending an episode. Padding is skipped.
+Existing two-argument tabular oracles remain unchanged.
+
+The oracle returns expected immediate reward, including randomness from request
+replacement; it does not necessarily equal each realized stochastic reward.
+The difference-reward formula and policy masking are unchanged.
