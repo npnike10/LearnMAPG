@@ -6,6 +6,7 @@ import torch as th
 
 from utils.tabular_evaluation import tabular_policy
 from utils.dynamics_adapters import build_dynamics_adapter
+from utils.constrained_tabular_gep import AlignedPotentialSolver
 from utils.learnability_pbrs import LearnabilityPotentialSolver
 from utils.reward_oracles import build_reward_oracle
 
@@ -46,10 +47,21 @@ class LearnMAA2CGTLearner(ActorCriticLearner):
             raise ValueError("LearnMAA2C-GT requires a positive integer q_nstep.")
         self.adapter = build_dynamics_adapter(args.dynamics_adapter, args)
         self.reward_oracle = build_reward_oracle(args.ground_truth_reward_oracle, args)
-        self.potential_solver = LearnabilityPotentialSolver(
+        alignment = getattr(args, "gep_alignment", "none")
+        solver_type = LearnabilityPotentialSolver
+        options = {}
+        if alignment == "strict_with_tie_breaking":
+            solver_type = AlignedPotentialSolver
+            dtype = scheme["reward"].get("dtype", th.float32)
+            options = dict(margin=getattr(args, "gep_alignment_margin", 1e-4),
+                           feasibility_tol=getattr(args, "gep_feasibility_tol", 1e-7),
+                           reward_dtype=th.empty((), dtype=dtype).numpy().dtype)
+        elif alignment != "none":
+            raise ValueError(f"Unknown gep_alignment {alignment!r}.")
+        self.potential_solver = solver_type(
             self.adapter, self.reward_oracle, args.gamma,
             getattr(args, "gep_eps", 1e-6), getattr(args, "gep_scale_tol", 1e-8),
-            gep_signal_tol=getattr(args, "gep_signal_tol", 1e-10),
+            gep_signal_tol=getattr(args, "gep_signal_tol", 1e-10), **options,
         )
         self._policy_inputs = self.adapter.get_policy_inputs()
         for name in ("state", "obs"):
@@ -89,6 +101,17 @@ class LearnMAA2CGTLearner(ActorCriticLearner):
         operator = th.as_tensor(self.potential_solver.L, dtype=th.float64, device=rewards.device)
         phi_nt = self.Phi.to(device=rewards.device, dtype=th.float64)[:, self.adapter.get_non_terminal_states()]
         expected_difference = operator @ phi_nt.transpose(0, 1)
+        if isinstance(self.potential_solver, AlignedPotentialSolver):
+            # Recheck actual device arithmetic and replay dtype before the critic sees the fit.
+            solver = self.potential_solver
+            model_reward = th.as_tensor(solver.r_mmdp, device=rewards.device, dtype=rewards.dtype)
+            table = (model_reward + expected_difference).to(rewards.dtype).double()
+            for agent, pairs in enumerate(solver.pairs):
+                gaps = table[pairs.high, agent] - table[pairs.low, agent]
+                if not th.all(th.isfinite(gaps) & (gaps >= solver.margin - solver.feasibility_tol)):
+                    worst = gaps.argmin().item()
+                    raise ValueError(f"Agent {agent}: applied gap {gaps[worst].item()} failed "
+                                     f"on model rows {pairs.high[worst]}, {pairs.low[worst]}.")
         shaped = rewards.new_zeros((*rewards.shape[:2], self.n_agents))
         shaped[valid] = (rewards[valid] + expected_difference[rows]).to(rewards.dtype)
         return shaped.detach()
@@ -100,11 +123,14 @@ class LearnMAA2CGTLearner(ActorCriticLearner):
             self.logger.log_stat("Mask_Sum_Zero", 1, t_env)
             self.logger.console_logger.error(f"LearnMAA2C-GT: mask.sum() == 0 at t_env {t_env}")
             return
-        self._update_potentials(batch["reward"].device)
+        try:
+            self._update_potentials(batch["reward"].device)
+            rewards = self._shaped_rewards(batch, mask)
+        except ValueError as exc:
+            raise ValueError(f"Potential update at t_env={t_env}: {exc}") from exc
         if getattr(self.args, "gep_print_first_update", False) and not self._printed_first_update:
             print(self.potential_solver.format_diagnostics(self.last_potential_solution), flush=True)
             self._printed_first_update = True
-        rewards = self._shaped_rewards(batch, mask)
         agent_mask = mask.repeat(1, 1, self.n_agents)
         critic_mask = agent_mask.clone()
         self.mac.init_hidden(batch.batch_size)
@@ -149,6 +175,12 @@ class LearnMAA2CGTLearner(ActorCriticLearner):
             self.logger.log_stat("pg_loss", pg_loss.item(), t_env)
             self.logger.log_stat("agent_grad_norm", grad_norm.item(), t_env)
             self.logger.log_stat("potential_abs_max", self.Phi.abs().max().item(), t_env)
+            for i, diag in enumerate(self.last_potential_solution.diagnostics):
+                if "constrained" in diag:
+                    for name in ("constrained", "certified", "min_shaped_gap", "shaped_quotient",
+                                 "shaped_regularized_quotient", "upper_bound", "optimality_gap",
+                                 "alignment_seconds", "shared_gep_seconds"):
+                        self.logger.log_stat(f"gep_agent_{i}_{name}", diag[name], t_env)
             self.logger.log_stat("gep_fallback_agents", int(self.last_potential_solution.fallback.sum()), t_env)
             self.logger.log_stat("gep_fallback_count", self.gep_fallback_count, t_env)
             self.log_stats_t = t_env
@@ -163,6 +195,8 @@ class LearnMAA2CGTLearner(ActorCriticLearner):
             "last_target_update_step": self.last_target_update_step,
             "gep_fallback_count": self.gep_fallback_count,
         }
+        if isinstance(self.potential_solver, AlignedPotentialSolver) and self.potential_solver.previous is not None:
+            state["alignment_warm_start"] = th.from_numpy(self.potential_solver.previous)
         if self.args.standardise_returns:
             state["return_stats"] = {name: getattr(self.ret_ms, name)
                                      for name in ("mean", "var", "count")}
@@ -173,6 +207,9 @@ class LearnMAA2CGTLearner(ActorCriticLearner):
         device = next(iter(self.critic.parameters())).device
         state = th.load(Path(path) / "learnmaa2c_gt.th", map_location=device, weights_only=True)
         self.target_critic.load_state_dict(state["target_critic"])
+        if isinstance(self.potential_solver, AlignedPotentialSolver):
+            previous = state.get("alignment_warm_start")
+            self.potential_solver.previous = previous.cpu().numpy() if previous is not None else None
         for name in ("critic_training_steps", "last_target_update_step", "gep_fallback_count"):
             setattr(self, name, state[name])
         if self.args.standardise_returns:

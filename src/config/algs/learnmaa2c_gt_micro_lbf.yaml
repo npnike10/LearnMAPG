@@ -20,6 +20,9 @@ ground_truth_reward_oracle: "micro_lbf"
 dynamics_adapter: "micro_lbf"
 dynamics_model: "micro_lbf"
 tabular_max_rows: 8192
+gep_alignment: "none"  # opt in with strict_with_tie_breaking
+gep_alignment_margin: 1.0e-4
+gep_feasibility_tol: 1.0e-7
 gep_eps: 1.0e-6
 gep_scale_tol: 1.0e-8
 gep_signal_tol: 1.0e-10

@@ -40,6 +40,88 @@ python src/main.py --config=learnmaa2c_gt_stage_gate_mmdp --env-config=stage_gat
 Three-agent StageGate uses 81 full rows versus 9 reduced rows. Both represent
 the same analytical problem. Full enumeration is unsuitable for 16 agents.
 
+## Micro-LBF with strict one-step alignment and free ties
+
+Select `gep_alignment=strict_with_tie_breaking` on the existing learner. The
+default `none` selects the original GEP. For each agent, state and fixed
+teammate action, orient each strictly ordered pair toward the higher immediate
+team reward. Require its shaped gap to be at least `gep_alignment_margin`
+(default `1e-4`). Equal team rewards can acquire either order or remain tied.
+All comparisons come from the reachable model, including states absent
+from replay. Under sum scalarisation, the 210 nonterminal states and 7,560
+joint-action rows give 60 strictly ordered pairs per agent.
+
+The solver first checks the normalized leading GEP table. A failing agent
+gets a full-table SLSQP solve for the same regularized quotient, with an
+analytic gradient, objective tolerance `1e-10` and up to 300 iterations per
+start. It checks both the affine inequalities in float64 and the differences
+of individually rounded shaped rewards against the margin minus
+`gep_feasibility_tol` (default `1e-7`). The learner repeats the latter check
+on its training device.
+
+The global upper bound starts at the unrestricted leading eigenvalue plus a
+roundoff allowance. When a simple leading direction violates an inequality,
+a finite constrained maximizer must lie on a boundary. The GEP on each
+boundary plane and on the plane at infinity bounds those cases. Above the
+second eigenvalue the homogeneous superlevel set splits into two convex cones.
+For each cone, the solver also tries a nonnegative combination of the
+inequalities that separates the leading direction from the feasible set.
+The GEP on that separating plane bounds the feasible portion of the cone.
+Taking the larger of the two cone bounds accounts for both signs of the
+leading direction. `certified` means the upper bound exceeds the feasible
+regularized quotient by at most `1e-6 * max(1, abs(upper_bound))` within
+floating-point arithmetic. Every uncertified candidate carries its own bound
+and remaining gap. The raw learnability ratio is logged separately.
+
+### Seed 7 CPU smoke and time-index audit
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python src/main.py \
+  --config=learnmaa2c_gt_micro_lbf --env-config=gymma with \
+  env_args.key=lbforaging:Foraging-micro-4x4-2p-1f-coop-v3 env_args.time_limit=50 \
+  seed=7 use_cuda=False t_max=1000 test_nepisode=10 learner_log_interval=1 \
+  log_interval=1 save_model=False pg_diagnostics_enabled=False gep_print_first_update=True \
+  gep_alignment=strict_with_tie_breaking
+```
+
+Use the same command with `gep_alignment=none` for the baseline. The runner
+checks its budget between whole rollout batches and continues at equality.
+The aligned run fitted three times through 1,500 steps. The baseline fitted
+three times through 1,490 steps. Both recorded mean evaluation team return
+0.1 in ten episodes at step 500. This single early evaluation leaves the
+relative learning performance open.
+
+| Step | Agent | Raw quotient | Regularized quotient | Global upper bound | Bound gap | Alignment + certificate (CPU s elapsed) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 500 | 0 | 50.55927 | 48.8290731 | 48.8290786 | 5.45e-6 | 0.266 |
+| 500 | 1 | 81.38703 | 78.9692637 | 78.9692713 | 7.64e-6 | 0.253 |
+| 1000 | 0 | 53.12447 | 51.0955628 | 51.0955690 | 6.19e-6 | 0.315 |
+| 1000 | 1 | 86.43273 | 83.5951562 | 83.5951649 | 8.71e-6 | 0.310 |
+| 1500 | 0 | 56.93819 | 54.4059063 | 54.4059136 | 7.32e-6 | 0.334 |
+| 1500 | 1 | 94.06858 | 90.5167479 | 90.5167583 | 1.04e-5 | 0.327 |
+
+All six agent fits required constrained optimization and met the global
+tolerance. The minimum training-dtype gap was `9.9999830127e-5` at each
+fit. The two-agent solve, including shared occupancy, matrices and the
+original GEP, took 1.025, 1.127 and 1.171 seconds. A controlled one-state
+test exercises direct acceptance and a constrained optimum with an analytical
+solution. A separate fixture verifies the uncertified status.
+
+`run_sequential` collects complete episodes before sampling replay.
+`LearnMAA2CGTLearner.train` calls `_update_potentials` once, then
+`_shaped_rewards` supplies the entire reward tensor to
+`train_critic_sequential`. Adjacent real transitions use the same fit for both
+terms at the shared state. A refit occurs between learner calls. Replaying
+an episode after a refit reshapes its entire sampled sequence. The numerical
+audit replayed actual simulator paths under each of two fitted tables.
+The largest absolute residual against
+`-Phi(s_0) + gamma**T * Phi(s_T)` was `3.55e-9` at collection (zero terminal
+potential) and `9.26e-9` at the 50-step timeout (observed successor potential).
+The maximum difference between the consumed collect-versus-fail gap and
+`1 - gamma * Phi(fail_successor)` was `4.37e-7`. The audit used the reward
+tensor before critic bootstrapping. The inherited critic boundary behavior
+is described below.
+
 ## Supported environments and assumptions
 
 | Environment | Support |
