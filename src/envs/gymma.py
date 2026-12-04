@@ -18,6 +18,13 @@ except ImportError:
         "PettingZoo is not installed, so these environments will not be available! To install, run `pip install pettingzoo`"
     )
 
+try:
+    from .vmas_wrapper import VMASWrapper  # noqa
+except ImportError:
+    warnings.warn(
+        "VMAS is not installed, so these environments will not be available! To install, run `pip install 'vmas[gymnasium]'`"
+    )
+
 
 class GymmaWrapper(MultiAgentEnv):
     def __init__(
