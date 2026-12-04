@@ -1,0 +1,20 @@
+env: "gymma"
+
+env_args:
+  key: "lbforaging:Foraging-micro-4x4-2p-1f-coop-v3"
+  navigation_start: True
+  time_limit: 50
+  pretrained_wrapper: null
+  # render_mode: "rgb_array"
+
+  # n_agents: 3
+  # N: 3
+  # num_adversaries: 3
+
+test_greedy: True
+test_nepisode: 100
+test_interval: 50000
+log_interval: 50000
+runner_log_interval: 10000
+learner_log_interval: 10000
+t_max: 2050000

@@ -90,3 +90,28 @@ def test_reset_restores_fixed_layout_after_previous_episode():
             np.testing.assert_array_equal(reset, initial)
     finally:
         env.close()
+
+
+def test_navigation_start_model_and_collection_measurements():
+    args = SimpleNamespace(n_agents=2, n_actions=6, tabular_max_rows=8192,
+                           env_args=dict(key="Foraging-micro-4x4-2p-1f-coop-v3",
+                                         time_limit=50, navigation_start=True))
+    adapter = MicroLBFAdapter(args)
+    env = MicroLBF(navigation_start=True)
+    try:
+        for seed in (1, 2, 3):
+            obs, _ = env.reset(seed=seed)
+            np.testing.assert_array_equal(obs, adapter.obs[adapter.get_initial_state_distribution().argmax()])
+            assert list(obs[0]) == [2,1,2,0,0,1,0,3,1]
+            assert sum(env.step((5,5))[1]) == 0
+        env.reset()
+        for joint in ((2,2),(2,2),(0,3),(5,5)):
+            _, reward, done, cutoff, info = env.step(joint)
+        assert done and not cutoff and sum(reward) == 1
+        assert info["reached_ready"] == 1 and info["first_ready_steps"] == 3
+        env.reset()
+        for _ in range(50):
+            _, reward, done, cutoff, info = env.step((0,0))
+        assert cutoff and not done and info["first_ready_steps"] == 50 and info["reached_ready"] == 0
+    finally:
+        env.close()

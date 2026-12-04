@@ -9,10 +9,10 @@ from .base import TabularDynamicsAdapter
 
 
 @lru_cache(maxsize=1)
-def _enumerate():
+def _enumerate(navigation_start=False):
     from envs.micro_lbf import MicroLBF
 
-    env = MicroLBF()
+    env = MicroLBF(navigation_start=navigation_start)
     initial, _ = env.reset()
     field = env.field.copy()
     observations = [np.asarray(initial)]
@@ -55,7 +55,7 @@ class MicroLBFAdapter(TabularDynamicsAdapter):
         super().__init__(args)
         if (self.n_agents, self.n_actions) != (2, 6) or args.env_args["key"].split(":")[-1] != "Foraging-micro-4x4-2p-1f-coop-v3":
             raise ValueError("micro_lbf requires the fixed two-player Micro-LBF task.")
-        self.obs, self.successors = _enumerate()
+        self.obs, self.successors = _enumerate(args.env_args.get("navigation_start", False))
         self.horizon = args.env_args["time_limit"]
         self.position_ids = np.full((16, 16), -1)
         for i, obs in enumerate(self.obs[:-1]):

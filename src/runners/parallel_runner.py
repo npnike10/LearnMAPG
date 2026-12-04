@@ -145,16 +145,29 @@ class ParallelRunner:
         ]
         final_env_infos = []  # may store extra stats like battle won. this is filled in ORDER OF TERMINATION
 
+        paired = test_mode and self.args.env_args.get("navigation_start", False)
+        if paired:
+            batch_number = getattr(self, "_navigation_eval_batch", 0)
+            rng = np.random.default_rng([self.args.seed, batch_number])
+            uniforms = rng.random((self.episode_limit + 1, self.batch_size, self.args.n_agents))
+            self._navigation_eval_batch = batch_number + 1
         while True:
             # Pass the entire batch of experiences up till now to the agents
             # Receive the actions for each agent at this timestep in a batch for each un-terminated env
-            actions = self.mac.select_actions(
-                self.batch,
-                t_ep=self.t,
-                t_env=self.t_env,
-                bs=envs_not_terminated,
-                test_mode=test_mode,
-            )
+            if paired:
+                # Pair categorical draws by evaluation episode, agent and time,
+                # independently of the termination times of other episodes.
+                probs = self.mac.forward(self.batch, t=self.t, test_mode=True)[envs_not_terminated]
+                draws = probs.new_tensor(uniforms[self.t, envs_not_terminated]).unsqueeze(-1)
+                actions = (draws >= probs.cumsum(-1)).sum(-1).clamp(max=probs.shape[-1]-1)
+            else:
+                actions = self.mac.select_actions(
+                    self.batch,
+                    t_ep=self.t,
+                    t_env=self.t_env,
+                    bs=envs_not_terminated,
+                    test_mode=test_mode,
+                )
             real_envs = [idx for idx in envs_not_terminated if not terminated[idx]]
             warmup = None
             if 'warmup_transition' in self.scheme:
@@ -296,8 +309,9 @@ class ParallelRunner:
             max(1, self.args.test_nepisode // self.batch_size) * self.batch_size
         )
         if test_mode and (len(self.test_returns) == n_test_runs):
+            self.logger.log_stat("test_episode_count", len(cur_returns), self.t_env)
             self._log(cur_returns, cur_stats, log_prefix)
-        elif self.t_env - self.log_train_stats_t >= self.args.runner_log_interval:
+        elif not test_mode and self.t_env - self.log_train_stats_t >= self.args.runner_log_interval:
             self._log(cur_returns, cur_stats, log_prefix)
             if hasattr(self.mac.action_selector, "epsilon"):
                 self.logger.log_stat(
