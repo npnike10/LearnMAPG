@@ -96,6 +96,8 @@ Edit `local.env`. To enable W&B, set `MAPG_USE_WANDB=true`, `WANDB_ENTITY`, and 
 source local.env
 ```
 
+For noninteractive W&B authentication, uncomment `WANDB_API_KEY` in your personal `local.env`, enter your key, and source the file. W&B reads the exported key when a run starts. If you already use `wandb login`, leave this line commented to keep using your saved login.
+
 Git ignores `local.env`. The tracked [template](local.env.example) lists the available settings. Explicit Sacred command-line overrides take precedence.
 
 ## Installing Dependencies
