@@ -13,6 +13,7 @@ from test_learnmaa2c_gt import arguments, Logger, replay_scheme
 
 @pytest.mark.parametrize("task,side,positions,levels", [
     ("Foraging-2s-9x9-3p-2f-coop-v3", 9, [(4, 3), (4, 5), (3, 4)], [1, 1, 1]),
+    ("Foraging-20x20-3p-5f-v3", 20, [(4, 3), (4, 5), (8, 7)], [1, 1, 2]),
     ("Foraging-7s-20x20-5p-3f-coop-v3", 20, [(4, 3), (7, 8), (4, 5), (9, 8), (1, 2)], [2, 2, 1, 1, 1]),
 ])
 def test_agent_targets_across_ppo_epochs(task, side, positions, levels, monkeypatch):
@@ -32,15 +33,20 @@ def test_agent_targets_across_ppo_epochs(task, side, positions, levels, monkeypa
     batch["lbf_agent_positions"][:] = torch.tensor(positions)
     batch["lbf_agent_levels"][:] = torch.tensor(levels)
     batch["lbf_field"][:, :, 4 * side + 4] = 3
+    if n == 3 and side == 20:
+        batch["lbf_field"][:, :, 4 * side + 4] = 1
+        batch["lbf_field"][:, :, 8 * side + 8] = 2
     if n == 5:
         batch["lbf_field"][:, :, 8 * side + 8] = 3
-    batch["lbf_food_spawned"].fill_(6 if n == 3 else 9)
+    batch["lbf_food_spawned"].fill_(6 if side == 9 else 9)
     batch["actions"][:, 0, :, 0] = load.long() * 5
     p = torch.linspace(.12, .84, n)
     batch["behavior_probs"][:, :, :, 5] = p
     batch["behavior_probs"][:, :, :, 0] = 1 - p
-    if n == 3:
+    if side == 9:
         team = .5 * load.all(-1).float()
+    elif n == 3:
+        team = ((load[:, 0] | load[:, 1]).float() + 2 * load[:, 2].float()) / 9
     else:
         # Each pair has levels 2+1 at a different level-3 food. Agent 4
         # is away from both foods and can earn marginal reward while waiting.

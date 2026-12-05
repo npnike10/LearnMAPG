@@ -1,4 +1,4 @@
-"""Ground-truth marginal and difference rewards for cooperative LBF."""
+"""Ground-truth marginal and difference rewards for LBF."""
 import torch
 
 from learners.ppo_learner import PPOLearner
@@ -10,8 +10,11 @@ class _GroundTruthMAPPOLearner(PPOLearner):
 
     def __init__(self, mac, scheme, logger, args):
         task = args.env_args["key"].split(":")[-1]
+        self.requires_all_load = task in {
+            "Foraging-2s-9x9-3p-2f-coop-v3", "Foraging-4s-11x11-3p-2f-coop-v3",
+        }
         if self.tasks.get(task) != args.n_agents or args.lbf_reward_penalty != 0:
-            raise ValueError(f"Unsupported cooperative LBF task or reward penalty: {task}")
+            raise ValueError(f"Unsupported LBF task or reward penalty: {task}")
         if (not args.common_reward or args.reward_scalarisation != "sum"
                 or args.action_selector != "soft_policies" or not args.mask_before_softmax):
             raise ValueError("These learners require summed team rewards and masked soft-policy collection.")
@@ -19,8 +22,8 @@ class _GroundTruthMAPPOLearner(PPOLearner):
         self.old_mac.read_collection_policy = True
 
     def train(self, batch, t_env, episode_num):
-        # In the three-player tasks each food needs the entire team. With five
-        # players a subset can load a food while the focal agent moves or waits.
+        # Three-agent forced-cooperation foods need every player. On the
+        # other tasks a subset can collect while the focal agent moves or waits.
         actions = batch["actions"][:, :-1, :, 0]
         with torch.no_grad():
             reward_if_all_load = calculate_exact_lbf_common_reward_batch(
@@ -30,7 +33,7 @@ class _GroundTruthMAPPOLearner(PPOLearner):
                 penalty=self.args.lbf_reward_penalty, normalize_reward=self.args.lbf_normalize_reward,
             )
             p_load = batch["behavior_probs"][:, :-1, :, ACTION_LOAD].detach()
-            if self.n_agents == 3:
+            if self.requires_all_load:
                 self.agent_rewards = self._agent_rewards(reward_if_all_load, actions == ACTION_LOAD, p_load)
             else:
                 self.agent_rewards = self._subset_marginals(batch, actions, p_load, reward_if_all_load)
@@ -54,6 +57,7 @@ class MarginalMAPPOGTLearner(_GroundTruthMAPPOLearner):
         **_GroundTruthMAPPOLearner.tasks,
         "Foraging-4s-11x11-3p-2f-coop-v3": 3,
         "Foraging-7s-20x20-5p-3f-coop-v3": 5,
+        "Foraging-20x20-3p-5f-v3": 3,
     }
     center_rewards = True
 
