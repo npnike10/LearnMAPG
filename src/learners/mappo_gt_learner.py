@@ -103,6 +103,7 @@ class MarginalMAPPOGTLearner(_GroundTruthMAPPOLearner):
 
 
 class DRMAPPOGTLearner(_GroundTruthMAPPOLearner):
+    tasks = {**_GroundTruthMAPPOLearner.tasks, "Foraging-4s-11x11-3p-2f-coop-v3": 3}
     # Subtracting the counterfactual baseline cancels the common reward mean.
     center_rewards = False
 
