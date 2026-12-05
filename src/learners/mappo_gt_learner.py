@@ -1,4 +1,4 @@
-"""Ground-truth marginal and difference rewards on three-player cooperative LBF."""
+"""Ground-truth marginal and difference rewards for cooperative LBF."""
 import torch
 
 from learners.ppo_learner import PPOLearner
@@ -6,10 +6,12 @@ from utils.lbf_ground_truth_reward import ACTION_LOAD, calculate_exact_lbf_commo
 
 
 class _GroundTruthMAPPOLearner(PPOLearner):
+    tasks = {"Foraging-2s-9x9-3p-2f-coop-v3": 3}
+
     def __init__(self, mac, scheme, logger, args):
-        if (args.env_args["key"].split(":")[-1] != "Foraging-2s-9x9-3p-2f-coop-v3"
-                or args.n_agents != 3 or args.lbf_reward_penalty != 0):
-            raise ValueError("These rewards require the 9×9 three-player forced-cooperation task with zero penalty.")
+        task = args.env_args["key"].split(":")[-1]
+        if self.tasks.get(task) != args.n_agents or args.lbf_reward_penalty != 0:
+            raise ValueError(f"Unsupported cooperative LBF task or reward penalty: {task}")
         if (not args.common_reward or args.reward_scalarisation != "sum"
                 or args.action_selector != "soft_policies" or not args.mask_before_softmax):
             raise ValueError("These learners require summed team rewards and masked soft-policy collection.")
@@ -17,9 +19,8 @@ class _GroundTruthMAPPOLearner(PPOLearner):
         self.old_mac.read_collection_policy = True
 
     def train(self, batch, t_env, episode_num):
-        # Each food requires all three players. The only joint action with
-        # nonzero reward is (LOAD, LOAD, LOAD), so one oracle query per state
-        # suffices for either exact policy expectation.
+        # In the three-player tasks each food needs the entire team. With five
+        # players a subset can load a food while the focal agent moves or waits.
         actions = batch["actions"][:, :-1, :, 0]
         with torch.no_grad():
             reward_if_all_load = calculate_exact_lbf_common_reward_batch(
@@ -28,10 +29,11 @@ class _GroundTruthMAPPOLearner(PPOLearner):
                 torch.full_like(actions, ACTION_LOAD), batch["lbf_food_spawned"][:, :-1],
                 penalty=self.args.lbf_reward_penalty, normalize_reward=self.args.lbf_normalize_reward,
             )
-            self.agent_rewards = self._agent_rewards(
-                reward_if_all_load, actions == ACTION_LOAD,
-                batch["behavior_probs"][:, :-1, :, ACTION_LOAD].detach(),
-            )
+            p_load = batch["behavior_probs"][:, :-1, :, ACTION_LOAD].detach()
+            if self.n_agents == 3:
+                self.agent_rewards = self._agent_rewards(reward_if_all_load, actions == ACTION_LOAD, p_load)
+            else:
+                self.agent_rewards = self._subset_marginals(batch, actions, p_load, reward_if_all_load)
         try:
             return super().train(batch, t_env, episode_num)
         finally:
@@ -48,7 +50,48 @@ class _GroundTruthMAPPOLearner(PPOLearner):
 
 
 class MarginalMAPPOGTLearner(_GroundTruthMAPPOLearner):
+    tasks = {
+        **_GroundTruthMAPPOLearner.tasks,
+        "Foraging-4s-11x11-3p-2f-coop-v3": 3,
+        "Foraging-7s-20x20-5p-3f-coop-v3": 5,
+    }
     center_rewards = True
+
+    def _subset_marginals(self, batch, actions, p_load, reward_if_all_load):
+        # Moving agents cannot move a loader or collect food on this step.
+        # Collapse their five non-LOAD actions to one event of mass 1 - p_LOAD.
+        # Spawn spacing keeps food loading groups disjoint. With zero penalty, a
+        # subset can earn reward only if the full set of loaders earns reward.
+        valid = (reward_if_all_load[..., 0] > 0) & batch["filled"][:, 1:, 0].bool()
+        rewards = torch.zeros_like(p_load)
+        if not valid.any():
+            return rewards
+
+        agents = torch.arange(self.n_agents, device=actions.device)
+        combinations = torch.arange(2 ** self.n_agents, device=actions.device)
+        loads = ((combinations[:, None] >> agents) & 1).bool()
+        probs = p_load[valid]
+        patterns = loads.long().mul(ACTION_LOAD).expand(len(probs), -1, -1)
+
+        def oracle_input(key):
+            state = batch[key][:, :-1][valid]
+            return state.unsqueeze(1).expand(-1, len(loads), *state.shape[1:])
+
+        team = calculate_exact_lbf_common_reward_batch(
+            oracle_input("lbf_field"), self.args.lbf_field_shape,
+            oracle_input("lbf_agent_positions"), oracle_input("lbf_agent_levels"),
+            patterns, oracle_input("lbf_food_spawned"),
+            penalty=self.args.lbf_reward_penalty, normalize_reward=self.args.lbf_normalize_reward,
+        ).squeeze(-1)
+        weights = torch.where(loads, probs[:, None, :], 1 - probs[:, None, :])
+        executed_load = actions[valid] == ACTION_LOAD
+        per_agent = []
+        for focal in range(self.n_agents):
+            teammate_weight = weights[..., agents != focal].prod(-1)
+            fixed_action = loads[:, focal] == executed_load[:, focal, None]
+            per_agent.append((team * teammate_weight * fixed_action).sum(-1))
+        rewards[valid] = torch.stack(per_agent, dim=-1)
+        return rewards
 
     def _agent_rewards(self, reward_if_all_load, load, p_load):
         # Keep the focal action fixed and integrate over both teammates.
