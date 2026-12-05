@@ -52,15 +52,6 @@ class _GroundTruthMAPPOLearner(PPOLearner):
         return super().train_critic_sequential(critic, target_critic, batch, agent_rewards, mask)
 
 
-class MarginalMAPPOGTLearner(_GroundTruthMAPPOLearner):
-    tasks = {
-        **_GroundTruthMAPPOLearner.tasks,
-        "Foraging-4s-11x11-3p-2f-coop-v3": 3,
-        "Foraging-7s-20x20-5p-3f-coop-v3": 5,
-        "Foraging-20x20-3p-5f-v3": 3,
-    }
-    center_rewards = True
-
     def _subset_marginals(self, batch, actions, p_load, reward_if_all_load):
         # Moving agents cannot move a loader or collect food on this step.
         # Collapse their five non-LOAD actions to one event of mass 1 - p_LOAD.
@@ -87,15 +78,29 @@ class MarginalMAPPOGTLearner(_GroundTruthMAPPOLearner):
             patterns, oracle_input("lbf_food_spawned"),
             penalty=self.args.lbf_reward_penalty, normalize_reward=self.args.lbf_normalize_reward,
         ).squeeze(-1)
+        rewards[valid] = self._subset_rewards(team, loads, probs, actions[valid] == ACTION_LOAD, agents)
+        return rewards
+
+
+class MarginalMAPPOGTLearner(_GroundTruthMAPPOLearner):
+    tasks = {
+        **_GroundTruthMAPPOLearner.tasks,
+        "Foraging-4s-11x11-3p-2f-coop-v3": 3,
+        "Foraging-7s-20x20-5p-3f-coop-v3": 5,
+        "Foraging-20x20-3p-5f-v3": 3,
+        "Foraging-20x20-5p-5f-v3": 5,
+        "Foraging-7s-20x20-5p-3f-v3": 5,
+    }
+    center_rewards = True
+
+    def _subset_rewards(self, team, loads, probs, executed_load, agents):
         weights = torch.where(loads, probs[:, None, :], 1 - probs[:, None, :])
-        executed_load = actions[valid] == ACTION_LOAD
         per_agent = []
         for focal in range(self.n_agents):
             teammate_weight = weights[..., agents != focal].prod(-1)
             fixed_action = loads[:, focal] == executed_load[:, focal, None]
             per_agent.append((team * teammate_weight * fixed_action).sum(-1))
-        rewards[valid] = torch.stack(per_agent, dim=-1)
-        return rewards
+        return torch.stack(per_agent, dim=-1)
 
     def _agent_rewards(self, reward_if_all_load, load, p_load):
         # Keep the focal action fixed and integrate over both teammates.
@@ -103,7 +108,20 @@ class MarginalMAPPOGTLearner(_GroundTruthMAPPOLearner):
 
 
 class DRMAPPOGTLearner(_GroundTruthMAPPOLearner):
-    tasks = {**_GroundTruthMAPPOLearner.tasks, "Foraging-4s-11x11-3p-2f-coop-v3": 3}
+    tasks = {
+        **_GroundTruthMAPPOLearner.tasks,
+        "Foraging-4s-11x11-3p-2f-coop-v3": 3,
+        "Foraging-7s-20x20-5p-3f-coop-v3": 5,
+        "Foraging-20x20-3p-5f-v3": 3,
+    }
+
+    def _subset_rewards(self, team, loads, probs, executed_load, agents):
+        bits = 1 << agents
+        index = (executed_load.long() * bits).sum(-1, keepdim=True)
+        with_load = team.gather(1, index | bits)
+        without_load = team.gather(1, index & ~bits)
+        return (executed_load.float() - probs) * (with_load - without_load)
+
     # Subtracting the counterfactual baseline cancels the common reward mean.
     center_rewards = False
 
