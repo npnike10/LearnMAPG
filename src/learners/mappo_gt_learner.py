@@ -89,6 +89,7 @@ class MarginalMAPPOGTLearner(_GroundTruthMAPPOLearner):
         "Foraging-7s-20x20-5p-3f-coop-v3": 5,
         "Foraging-20x20-3p-5f-v3": 3,
         "Foraging-20x20-5p-5f-v3": 5,
+        "Foraging-7s-30x30-7p-4f-v3": 7,
         "Foraging-7s-20x20-5p-3f-v3": 5,
     }
     center_rewards = True
