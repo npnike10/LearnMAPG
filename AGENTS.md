@@ -15,7 +15,9 @@
 - Before training, check the reward each agent's critic actually receives against the simulator or exact oracle. For policy expectations, use the action probabilities recorded at collection, including masking and exploration. Test cases where the calculation could fail.
 - Reuse compatible baseline runs and checkpoints. Verify the baseline run IDs and pair seeds where available. For exploratory tasks, start with one seed and agree on the budget and the threshold for adding seeds before launch. Report comparisons expanded under that rule as exploratory.
 - Use vanilla as the baseline. Plot ground-truth marginal and difference rewards together and label them `-GT`. Give learned-reward variants their own comparison with vanilla.
-- Keep one current plot per task and comparison, with the full task name in the title and filename. Plot mean evaluation return against environment steps, label each method's seed count, and shade one standard deviation across seeds when there are multiple seeds. Archive paired pilots and earlier seed subsets.
+- Keep one current plot per task and comparison under `results/plots/<environment>/`, with the full task name in the title and filename. Link to it from `results/plots/index.md` and update it at the same path as new seeds or checkpoints arrive. Plot mean evaluation return against environment steps, label each method's seed count, and shade one standard deviation across seeds when there are multiple seeds. Archive paired pilots and earlier seed subsets.
+- Use the same color for each algorithm across tasks, panels, and live updates. The MAPPO gallery colors are marginal MAPPO-GT `#c46128`, vanilla MAPPO `#426993`, DRMAPPO-GT `#33845f`, and learned DRMAPPO `#884499`. For MAA2C, use marginal MAA2C-GT `#ad432a`, vanilla MAA2C `#39618a`, and DRMAA2C-GT `#29744c`. For other algorithms, use `color_for` in `scripts/analysis/plot_wandb.py` with the canonical algorithm ID. Use the curve color for its shaded band.
+- List marginal algorithms first in every legend, followed by the remaining methods. Keep the order within each group consistent across panels and refreshes.
 
 ## Episode boundaries in baseline comparisons
 

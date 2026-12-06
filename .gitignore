@@ -1,5 +1,16 @@
 __pycache__/
+# Local experiment outputs and trained weights
+result/
 results/
+artifacts/
+model/
+models/
+checkpoints/
+*.pt
+*.pth
+*.th
+*.ckpt
+*.safetensors
 multiagent-particle-envs/
 /wandb
 /src/wandb
@@ -16,6 +27,3 @@ train_sbatch_outputs/
 /local.env
 /configs/analysis/stage_gate_tuning_comparison.json
 /docs/hyperparameter_selection.md
-/artifacts/data/stage_gate_tuning_curves.json.gz
-/artifacts/manifests/stage_gate_curve_archive.json
-/artifacts/manifests/stage_gate_tuning_scores.json

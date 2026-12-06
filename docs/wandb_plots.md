@@ -38,3 +38,19 @@ Repeat `--task` for separate figures and `--alg` for methods on each figure. Nam
 The default metric is `test_return_mean`, and the x-axis uses W&B's `_step`, which the repository logger records as environment steps. Override with `--metric` or `--x-key`. The script reads the full history, without random sampling. `--smooth N` applies a trailing moving average over N logged points to each replicate before aggregation (default 1: no smoothing). `--max-step` crops recorded points before smoothing. Replicates are linearly interpolated onto the union of their observed timesteps, only within each replicate's recorded range. The solid line is the mean and shading is ±1 population standard deviation of the contributing replicates at each step. Replicate counts can therefore decrease near the edges; counts are printed, and one replicate has zero standard deviation.
 
 The default 'ours' is logged as `learnmaa2c_gt` and displayed first as `LearnMAA2C (ours)`; use `--ours` to change its logged name. Rename methods with `--label alg=DisplayName` and specify colors with `--color alg='#hexcode'`. Default colors are deterministic from the logged method name and independent of the methods included in a figure; override colors if two happen to look too similar. Use the same overrides for every figure. `--xlabel`, `--ylabel`, `--title`, `--output`, and `--wandb-dir` customize output. PNG export defaults to 320 dpi and rejects values below 320. PDF and SVG retain vector lines and editable text. Existing files with the same task and metric name are overwritten.
+
+## Shared presentation gallery
+
+Open [the experiment plot index](../results/plots/index.md) to pick a current figure by environment and task. Each comparison uses a stable filename across seed and checkpoint updates. Named pilot and earlier seed subsets are available in [the archive](../results/plots/archive/index.md).
+
+Use the following publisher with figures rendered from W&B, Sacred, or an archived checkpoint table. Give the figure the full task title, use evaluation team return against environment steps, and label each method with its actual seed count. For paired checkpoints, shade one sample SD across training seeds when multiple seeds contribute. Keep vanilla, marginal-GT and DR-GT together for oracle comparisons. Give learned-reward comparisons a separate comparison name.
+
+```bash
+python scripts/analysis/publish_plot.py figure.png --svg figure.svg \
+  --environment Micro-LBF --task Foraging-micro-4x4-2p-1f-coop-v3 \
+  --comparison random-start-mappo-dae-nstep-gt \
+  --label "Foraging-micro-4x4-2p-1f-coop-v3 · randomized starts · four-arm MAPPO and DAE-inspired n-step comparison" \
+  --snapshot paired-pilot-3-seeds-150k
+```
+
+Use the same environment, task, and comparison for a refresh. Include a distinct `--snapshot` when preserving a pilot or earlier seed subset. PNG is ready to insert in a slide, and optional SVG retains the source figure's vector detail. The shared gallery lives in the Git-ignored `results/` directory on this machine. Keep the source data and figure recipe with the experiment so the gallery can be rebuilt on another checkout.

@@ -1,0 +1,13 @@
+# The randomized reset and paired runner come from the archived pilot entry point.
+env: gymma
+env_args:
+  key: "lbforaging:Foraging-micro-4x4-2p-1f-coop-v3"
+  pretrained_wrapper: null
+  time_limit: 50
+  random_player_starts: true
+paired_micro_evaluation: true
+test_initial: true
+test_final: true
+test_interval: 10000
+test_nepisode: 100
+ground_truth_reward_oracle: micro_lbf
