@@ -15,7 +15,7 @@
 - Before training, check the reward each agent's critic actually receives against the simulator or exact oracle. For policy expectations, use the action probabilities recorded at collection, including masking and exploration. Test cases where the calculation could fail.
 - Reuse compatible baseline runs and checkpoints. Verify the baseline run IDs and pair seeds where available. For exploratory tasks, start with one seed and agree on the budget and the threshold for adding seeds before launch. Report comparisons expanded under that rule as exploratory.
 - Use vanilla as the baseline. Plot ground-truth marginal and difference rewards together and label them `-GT`. Give learned-reward variants their own comparison with vanilla.
-- Keep one current plot per task and comparison, with the full task name in the title and filename. Plot mean evaluation return against environment steps, label each method's seed count, and shade one standard deviation across seeds when there are multiple seeds. Archive paired pilots and earlier seed subsets.
+- Keep one current plot per task and comparison under `results/plots/<environment>/`, with the full task name in the title and filename. Link to it from `results/plots/index.md` and update it at the same path as new seeds or checkpoints arrive. Plot mean evaluation return against environment steps, label each method's seed count, and shade one standard deviation across seeds when there are multiple seeds. Archive paired pilots and earlier seed subsets.
 
 ## Episode boundaries in baseline comparisons
 
