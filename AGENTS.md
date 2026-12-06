@@ -1,14 +1,21 @@
 ## Implementing algorithms
 
-- Implement the method as specified and keep it independent of the task. Before using any shortcut or hardcoded exception, briefly explain it, get my explicit approval, and verify that it preserves the intended behavior.
+- Implement the method as specified and keep it independent of the task. Discuss any necessary core-code change with me before editing. Before using a shortcut or hardcoded exception, briefly explain the tradeoff, including compute cost where relevant, get my explicit approval, and verify that it preserves the intended behavior.
 
 ## Working on experiments
 
 - When debugging a learning failure, explain the leading hypothesis, the comparison that would test it, and what each outcome would tell us. Keep the explanation high-level unless I ask for implementation details.
-- For an ablation, state what changes between arms. Match the other settings that matter to the claim, and flag differences that affect interpretation.
+- For an ablation, state what changes between arms and match the other settings that matter to the claim. Before launching a large comparison, flag any implementation or protocol differences from the baseline that affect interpretation.
 - Check the actual training and evaluation paths when a config name is ambiguous. For resumed runs, verify effective settings after checkpoint load.
 - Distinguish a diagnostic improvement from an improvement in task performance. Report the task outcome, seed count, and whether the run finished.
-- When comparing against repo baselines, call out implementation differences that could affect the comparison before launching a large experiment.
+
+## Reward experiments and plots in this project
+
+- For a reward comparison, vary only the training reward. Use the baseline's learner update, tuned hyperparameters, task, and evaluation protocol. Evaluate on the original team reward.
+- Before training, check the reward each agent's critic actually receives against the simulator or exact oracle. For policy expectations, use the action probabilities recorded at collection, including masking and exploration. Test cases where the calculation could fail.
+- Reuse compatible baseline runs and checkpoints. Verify the baseline run IDs and pair seeds where available. For exploratory tasks, start with one seed and agree on the budget and the threshold for adding seeds before launch. Report comparisons expanded under that rule as exploratory.
+- Use vanilla as the baseline. Plot ground-truth marginal and difference rewards together and label them `-GT`. Give learned-reward variants their own comparison with vanilla.
+- Keep one current plot per task and comparison, with the full task name in the title and filename. Plot mean evaluation return against environment steps, label each method's seed count, and shade one standard deviation across seeds when there are multiple seeds. Archive paired pilots and earlier seed subsets.
 
 ## Episode boundaries in baseline comparisons
 
