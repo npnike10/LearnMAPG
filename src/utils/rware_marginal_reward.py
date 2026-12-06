@@ -27,6 +27,21 @@ def marginal_delivery_reward(contexts, actions, policies, spec):
               ((fronts[...,None]==goals)&carrying_request[...,None]).any(axis=(1,2)))
     out=np.zeros((len(contexts),n),dtype=np.float32)
     if not possible.any():return out
+    if n == 12:
+        # Non-forward actions keep the shelf in place for this reward type.
+        # Every robot participates in the native collision graph for every pattern.
+        agent_ids = np.arange(n)
+        moves = ((np.arange(1 << n)[:, None] >> agent_ids) & 1).astype(bool)
+        joint = moves.astype(np.int64) * Action.FORWARD.value
+        for state_id in np.flatnonzero(possible):
+            table = np.array([evaluate_context(contexts[state_id], a, spec) for a in joint])
+            probs = policies[state_id, :, Action.FORWARD.value].astype(np.float64)
+            weights = np.where(moves, probs, 1 - probs)
+            for focal in agent_ids:
+                fixed = moves[:, focal] == (actions[state_id, focal] == Action.FORWARD.value)
+                teammate_mass = weights[:, agent_ids != focal].prod(axis=1)
+                out[state_id, focal] = np.dot(table, fixed * teammate_mass)
+        return out
     # No motion into a standing shelf when carrying. The native simulator
     # permits following a robot carrying a shelf away from the target.
     starts,fronts,shelf_pos,requested,carried,carrying,carrying_request=(
@@ -34,34 +49,6 @@ def marginal_delivery_reward(contexts, actions, policies, spec):
     shelf_ahead=(fronts[:,:,None]==shelf_pos[:,None,:]).any(-1)
     carrier_ahead=((fronts[:,:,None]==starts[:,None,:]) & carrying[:,None,:]).any(-1)
     fronts=np.where(carrying & shelf_ahead & ~carrier_ahead,starts,fronts)
-    if n == 12:
-        # Movement conflicts are resolved independently in disconnected grid
-        # components. Include carriers at either goal (also unrequested shelves,
-        # which can become a replacement request during this step).
-        for b, state_id in enumerate(np.flatnonzero(possible)):
-            start, front = starts[b], fronts[b]
-            active = carrying[b] & (np.isin(start, goals) | np.isin(front, goals))
-            linked = ((start[:, None] == front) | (front[:, None] == start)
-                      | (front[:, None] == front))
-            while True:
-                expanded = active | linked[active].any(axis=0)
-                if np.array_equal(expanded, active):
-                    break
-                active = expanded
-            indices = np.flatnonzero(active & (front != start))
-            k = len(indices)
-            moves = ((np.arange(1 << k)[:, None] >> np.arange(k)) & 1).astype(bool)
-            joint = np.zeros((len(moves), n), dtype=np.int64)
-            joint[:, indices] = moves * Action.FORWARD.value
-            rewards = np.array([evaluate_context(contexts[state_id], a, spec) for a in joint])
-            probs = policies[state_id, indices, Action.FORWARD.value]
-            weights = np.where(moves, probs, 1 - probs)
-            out[state_id] = np.dot(rewards, weights.prod(axis=1))
-            for j, agent in enumerate(indices):
-                fixed = moves[:, j] == (actions[state_id, agent] == Action.FORWARD.value)
-                teammates = weights[:, np.arange(k) != j].prod(axis=1)
-                out[state_id, agent] = np.dot(rewards, fixed * teammates)
-        return out
     moves=((np.arange(2**n)[:,None]>>np.arange(n))&1).astype(bool)
     dest=np.where(moves[None],fronts[:,None],starts[:,None])
     stationary=dest==starts[:,None]

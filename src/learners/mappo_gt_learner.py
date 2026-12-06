@@ -100,46 +100,53 @@ class MarginalMAPPOGTLearner(_GroundTruthMAPPOLearner):
     def _subset_marginals(self, batch, actions, p_load, reward_if_all_load):
         if self.n_agents != 16:
             return super()._subset_marginals(batch, actions, p_load, reward_if_all_load)
-        # Spawn spacing makes collection additive across foods. At most four
-        # agents can load one food, so enumerate only those four LOAD decisions.
+        # Food spacing makes the team reward additive over foods. Multiple
+        # players can share an adjacent cell, so gather by player identity.
         valid = (reward_if_all_load[..., 0] > 0) & batch["filled"][:, 1:, 0].bool()
         result = torch.zeros_like(p_load)
         if not valid.any():
             return result
         fields = batch["lbf_field"][:, :-1][valid].reshape(-1, *self.args.lbf_field_shape)
         state, row, col = (fields > 0).nonzero(as_tuple=True)
-        food = fields[state, row, col]
         positions = batch["lbf_agent_positions"][:, :-1][valid][state]
         distance = (positions - torch.stack((row, col), -1)[:, None]).abs().sum(-1)
-        distance, agents = distance.topk(4, largest=False)
-        levels = batch["lbf_agent_levels"][:, :-1][valid].reshape(-1, self.n_agents)
-        levels = levels[state].gather(1, agents) * (distance == 1)
-        probs = p_load[valid][state].gather(1, agents)
-        executed = (actions[valid][state].gather(1, agents) == ACTION_LOAD)
-        slot = torch.arange(4, device=actions.device)
-        loads = ((torch.arange(16, device=actions.device)[:, None] >> slot) & 1).bool()
-        strength = (loads * levels[:, None]).sum(-1)
-        team = (strength >= food[:, None]) * food[:, None]
-        if self.args.lbf_normalize_reward:
-            team = team / batch["lbf_food_spawned"][:, :-1][valid].reshape(-1)[state, None]
-        else:
-            team = team * strength
-        weights = torch.where(loads, probs[:, None], 1 - probs[:, None])
-        mean = (weights.prod(-1) * team).sum(-1)
-        conditional = mean[:, None].expand(-1, self.n_agents).clone()
-        for i in range(4):
-            other = weights[..., slot != i].prod(-1)
-            fixed = loads[:, i] == executed[:, i, None]
-            conditional.scatter_(1, agents[:, i:i+1], (team * other * fixed).sum(-1, keepdim=True))
-        summed = torch.zeros_like(p_load[valid])
-        summed.index_add_(0, state, conditional)
+        adjacent = distance == 1
+        counts = adjacent.sum(-1)
+        levels = batch["lbf_agent_levels"][:, :-1][valid]
+        spawned = batch["lbf_food_spawned"][:, :-1][valid].reshape(-1)
+        probabilities = p_load[valid]
+        executed = actions[valid] == ACTION_LOAD
+        summed = torch.zeros_like(probabilities)
+        for count in counts.unique().tolist():
+            if count == 0:
+                continue
+            slots = torch.arange(count, device=actions.device)
+            loads = ((torch.arange(1 << count, device=actions.device)[:, None] >> slots) & 1).bool()
+            # Bound the number of patterns materialized at once for crowded foods.
+            for foods in (counts == count).nonzero().flatten().split(max(1, 65536 // len(loads))):
+                states = state[foods]
+                agents = adjacent[foods].nonzero()[:, 1].reshape(-1, count)
+                food = fields[states, row[foods], col[foods]]
+                strength = (loads * levels[states].gather(1, agents)[:, None]).sum(-1)
+                team = (strength >= food[:, None]) * food[:, None]
+                if self.args.lbf_normalize_reward:
+                    team = team / spawned[states, None]
+                else:
+                    team = team * strength
+                probs = probabilities[states].gather(1, agents)
+                weights = torch.where(loads, probs[:, None], 1 - probs[:, None])
+                mean = (team * weights.prod(-1)).sum(-1)
+                conditional = mean[:, None].expand(-1, self.n_agents).clone()
+                fixed = self._subset_rewards(team, loads, probs, executed[states].gather(1, agents), slots)
+                conditional.scatter_(1, agents, fixed)
+                summed.index_add_(0, states, conditional)
         result[valid] = summed
         return result
 
     def _subset_rewards(self, team, loads, probs, executed_load, agents):
         weights = torch.where(loads, probs[:, None, :], 1 - probs[:, None, :])
         per_agent = []
-        for focal in range(self.n_agents):
+        for focal in range(loads.size(1)):
             teammate_weight = weights[..., agents != focal].prod(-1)
             fixed_action = loads[:, focal] == executed_load[:, focal, None]
             per_agent.append((team * teammate_weight * fixed_action).sum(-1))
