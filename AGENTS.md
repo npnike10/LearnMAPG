@@ -1,3 +1,7 @@
+## Implementing algorithms
+
+- Implement the method as specified and keep it independent of the task. Before using any shortcut or hardcoded exception, briefly explain it, get my explicit approval, and verify that it preserves the intended behavior.
+
 ## Working on experiments
 
 - When debugging a learning failure, explain the leading hypothesis, the comparison that would test it, and what each outcome would tell us. Keep the explanation high-level unless I ask for implementation details.
