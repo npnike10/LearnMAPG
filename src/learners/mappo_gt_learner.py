@@ -12,6 +12,7 @@ class _GroundTruthMAPPOLearner(PPOLearner):
         task = args.env_args["key"].split(":")[-1]
         self.requires_all_load = task in {
             "Foraging-2s-9x9-3p-2f-coop-v3", "Foraging-4s-11x11-3p-2f-coop-v3",
+            "Foraging-2s-11x11-3p-2f-coop-v3",
         }
         if self.tasks.get(task) != args.n_agents or args.lbf_reward_penalty != 0:
             raise ValueError(f"Unsupported LBF task or reward penalty: {task}")
@@ -89,10 +90,51 @@ class MarginalMAPPOGTLearner(_GroundTruthMAPPOLearner):
         "Foraging-7s-20x20-5p-3f-coop-v3": 5,
         "Foraging-20x20-3p-5f-v3": 3,
         "Foraging-20x20-5p-5f-v3": 5,
+        "Foraging-2s-11x11-3p-2f-coop-v3": 3,
+        "Foraging-9s-35x35-16p-10f-v3": 16,
         "Foraging-7s-30x30-7p-4f-v3": 7,
         "Foraging-7s-20x20-5p-3f-v3": 5,
     }
     center_rewards = True
+
+    def _subset_marginals(self, batch, actions, p_load, reward_if_all_load):
+        if self.n_agents != 16:
+            return super()._subset_marginals(batch, actions, p_load, reward_if_all_load)
+        # Spawn spacing makes collection additive across foods. At most four
+        # agents can load one food, so enumerate only those four LOAD decisions.
+        valid = (reward_if_all_load[..., 0] > 0) & batch["filled"][:, 1:, 0].bool()
+        result = torch.zeros_like(p_load)
+        if not valid.any():
+            return result
+        fields = batch["lbf_field"][:, :-1][valid].reshape(-1, *self.args.lbf_field_shape)
+        state, row, col = (fields > 0).nonzero(as_tuple=True)
+        food = fields[state, row, col]
+        positions = batch["lbf_agent_positions"][:, :-1][valid][state]
+        distance = (positions - torch.stack((row, col), -1)[:, None]).abs().sum(-1)
+        distance, agents = distance.topk(4, largest=False)
+        levels = batch["lbf_agent_levels"][:, :-1][valid].reshape(-1, self.n_agents)
+        levels = levels[state].gather(1, agents) * (distance == 1)
+        probs = p_load[valid][state].gather(1, agents)
+        executed = (actions[valid][state].gather(1, agents) == ACTION_LOAD)
+        slot = torch.arange(4, device=actions.device)
+        loads = ((torch.arange(16, device=actions.device)[:, None] >> slot) & 1).bool()
+        strength = (loads * levels[:, None]).sum(-1)
+        team = (strength >= food[:, None]) * food[:, None]
+        if self.args.lbf_normalize_reward:
+            team = team / batch["lbf_food_spawned"][:, :-1][valid].reshape(-1)[state, None]
+        else:
+            team = team * strength
+        weights = torch.where(loads, probs[:, None], 1 - probs[:, None])
+        mean = (weights.prod(-1) * team).sum(-1)
+        conditional = mean[:, None].expand(-1, self.n_agents).clone()
+        for i in range(4):
+            other = weights[..., slot != i].prod(-1)
+            fixed = loads[:, i] == executed[:, i, None]
+            conditional.scatter_(1, agents[:, i:i+1], (team * other * fixed).sum(-1, keepdim=True))
+        summed = torch.zeros_like(p_load[valid])
+        summed.index_add_(0, state, conditional)
+        result[valid] = summed
+        return result
 
     def _subset_rewards(self, team, loads, probs, executed_load, agents):
         weights = torch.where(loads, probs[:, None, :], 1 - probs[:, None, :])
@@ -114,6 +156,9 @@ class DRMAPPOGTLearner(_GroundTruthMAPPOLearner):
         "Foraging-4s-11x11-3p-2f-coop-v3": 3,
         "Foraging-7s-20x20-5p-3f-coop-v3": 5,
         "Foraging-20x20-3p-5f-v3": 3,
+        "Foraging-7s-30x30-7p-4f-v3": 7,
+        "Foraging-7s-20x20-5p-3f-v3": 5,
+        "Foraging-20x20-5p-5f-v3": 5,
     }
 
     def _subset_rewards(self, team, loads, probs, executed_load, agents):
