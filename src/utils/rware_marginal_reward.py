@@ -1,11 +1,11 @@
-"""One-step marginal delivery rewards for individual-reward four-agent RWARE."""
+"""One-step marginal delivery rewards for individual-reward RWARE."""
 import numpy as np
 from rware.warehouse import Action, Direction, RewardType
 from utils.neural_reward_oracles import evaluate_context
 
 def marginal_delivery_reward(contexts, actions, policies, spec):
-    if spec['reward_type'] != RewardType.INDIVIDUAL.value or spec['agents'] != 4 or len(spec['goals']) != 2:
-        raise ValueError('This calculation requires the individual-reward four-agent, two-goal task.')
+    if spec['reward_type'] != RewardType.INDIVIDUAL.value or spec['agents'] not in (4, 12) or len(spec['goals']) != 2:
+        raise ValueError('This calculation requires the individual-reward four- or twelve-agent, two-goal task.')
     cols,rows=spec['shape'][1],spec['shape'][0]
     n=spec['agents'];m=spec['shelves']
     shelves=contexts[:,:3*m].reshape(-1,m,3).astype(np.int64)
@@ -34,6 +34,34 @@ def marginal_delivery_reward(contexts, actions, policies, spec):
     shelf_ahead=(fronts[:,:,None]==shelf_pos[:,None,:]).any(-1)
     carrier_ahead=((fronts[:,:,None]==starts[:,None,:]) & carrying[:,None,:]).any(-1)
     fronts=np.where(carrying & shelf_ahead & ~carrier_ahead,starts,fronts)
+    if n == 12:
+        # Movement conflicts are resolved independently in disconnected grid
+        # components. Include carriers at either goal (also unrequested shelves,
+        # which can become a replacement request during this step).
+        for b, state_id in enumerate(np.flatnonzero(possible)):
+            start, front = starts[b], fronts[b]
+            active = carrying[b] & (np.isin(start, goals) | np.isin(front, goals))
+            linked = ((start[:, None] == front) | (front[:, None] == start)
+                      | (front[:, None] == front))
+            while True:
+                expanded = active | linked[active].any(axis=0)
+                if np.array_equal(expanded, active):
+                    break
+                active = expanded
+            indices = np.flatnonzero(active & (front != start))
+            k = len(indices)
+            moves = ((np.arange(1 << k)[:, None] >> np.arange(k)) & 1).astype(bool)
+            joint = np.zeros((len(moves), n), dtype=np.int64)
+            joint[:, indices] = moves * Action.FORWARD.value
+            rewards = np.array([evaluate_context(contexts[state_id], a, spec) for a in joint])
+            probs = policies[state_id, indices, Action.FORWARD.value]
+            weights = np.where(moves, probs, 1 - probs)
+            out[state_id] = np.dot(rewards, weights.prod(axis=1))
+            for j, agent in enumerate(indices):
+                fixed = moves[:, j] == (actions[state_id, agent] == Action.FORWARD.value)
+                teammates = weights[:, np.arange(k) != j].prod(axis=1)
+                out[state_id, agent] = np.dot(rewards, fixed * teammates)
+        return out
     moves=((np.arange(2**n)[:,None]>>np.arange(n))&1).astype(bool)
     dest=np.where(moves[None],fronts[:,None],starts[:,None])
     stationary=dest==starts[:,None]

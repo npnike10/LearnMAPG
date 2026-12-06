@@ -38,9 +38,10 @@ class RwareRunner(ParallelRunner):
 
 class MarginalRwarePPO(PPOLearner):
     def __init__(self,mac,scheme,logger,args):
-        if (args.env_args['key'] not in {'rware:rware-tiny-4ag-v2','rware:rware-tiny-4ag-hard-v2','rware:rware-small-4ag-hard-v2'} or args.action_selector!='soft_policies' or
+        if (args.env_args['key'] not in {'rware:rware-tiny-4ag-v2','rware:rware-tiny-4ag-hard-v2','rware:rware-small-4ag-hard-v2',
+                                        'rware:rware-small-12ag-hard-v2','rware:rware-medium-12ag-hard-v2'} or args.action_selector!='soft_policies' or
             not args.mask_before_softmax or args.standardise_rewards or not args.common_reward or args.reward_scalarisation!='sum'):
-            raise ValueError('Expected the tuned four-agent individual RWARE configuration.')
+            raise ValueError('Expected the tuned individual RWARE configuration.')
         super().__init__(mac,scheme,logger,args)
         self.old_mac.read_collection_policy=True
 
