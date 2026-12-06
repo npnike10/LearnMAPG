@@ -20,10 +20,14 @@ class CentralizedRewardNetwork(nn.Module):
         self.fc3 = nn.Linear(128, 1)
 
     def forward(self, batch, t=None):
-        bs = batch.batch_size
-        max_t = batch.max_seq_length if t is None else 1
+        return self._predict(self._build_inputs(batch, t=t))
 
-        inputs = self._build_inputs(batch, t=t)
+    def joint_reward(self, states, actions):
+        """Predict one team reward per aligned state and integer joint action."""
+        encoded = F.one_hot(actions, self.n_actions).flatten(-2).to(states.dtype)
+        return self._predict(th.cat((states, encoded), dim=-1)).squeeze(-1)
+
+    def _predict(self, inputs):
         x = F.relu(self.fc1(inputs))
         x = F.relu(self.fc2(x))
         q = self.fc3(x)
