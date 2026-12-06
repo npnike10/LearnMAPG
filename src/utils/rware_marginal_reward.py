@@ -3,6 +3,67 @@ import numpy as np
 from rware.warehouse import Action, Direction, RewardType
 from utils.neural_reward_oracles import evaluate_context
 
+
+def _twelve_robot_reward_table(context, spec, moves, joint, starts, fronts, shelf_pos,
+                              requested, carried, goals):
+    """Resolve all forward/stay patterns, deferring tied paths to the full oracle."""
+    n_patterns, n_agents = moves.shape
+    carrying = carried >= 0
+    standing_shelf = np.isin(fronts, shelf_pos) & ~np.isin(fronts, starts[carrying])
+    fronts = np.where(carrying & standing_shelf, starts, fronts)
+
+    # Each occupied cell points to its attempted destination. Empty destinations
+    # point to themselves so a walk stays there once it reaches the end.
+    cells = np.concatenate((starts, np.setdiff1d(fronts, starts)))
+    ids = np.arange(n_agents)
+    cell_index = {cell: index for index, cell in enumerate(cells)}
+    targets = np.array([cell_index[cell] for cell in fronts])
+    pattern = np.arange(n_patterns)[:, None]
+    edges = np.broadcast_to(np.arange(len(cells)), (n_patterns, len(cells))).copy()
+    edges[:, :n_agents] = np.where(moves, targets, ids)
+
+    cursor = np.broadcast_to(ids, moves.shape)
+    distance = np.zeros_like(cursor)
+    on_cycle = np.zeros_like(moves)
+    for step in range(1, n_agents + 1):
+        distance += cursor < n_agents
+        cursor = edges[pattern, cursor]
+        if step >= 3:
+            on_cycle |= cursor == ids
+    # Stationary robots and two-robot swaps cannot move.
+    next_cell = edges[:, :n_agents]
+    on_cycle &= (next_cell != ids) & (edges[pattern, next_cell] != ids)
+
+    moving = np.zeros_like(moves)
+    tied = np.zeros(n_patterns, dtype=bool)
+    for empty_cell in range(n_agents, len(cells)):
+        lengths = np.where(cursor == empty_cell, distance, 0)
+        longest = lengths.max(axis=1, keepdims=True)
+        winners = (longest > 0) & (lengths == longest)
+        tied |= winners.sum(axis=1) > 1
+        moving |= winners
+    for _ in range(n_agents - 1):
+        rows, agents = np.nonzero(moving)
+        downstream = edges[rows, agents]
+        occupied = downstream < n_agents
+        moving[rows[occupied], downstream[occupied]] = True
+    moving |= on_cycle
+
+    final = np.where(moving, cells[next_cell], starts)
+    shelves = np.broadcast_to(shelf_pos, (n_patterns, len(shelf_pos))).copy()
+    shelves[:, carried[carrying]] = final[:, carrying]
+    first, second = (shelves == goal for goal in goals)
+    first_delivery = (first & requested).any(axis=1)
+    second_delivery = (second & requested).any(axis=1)
+    table = first_delivery.astype(float) + second_delivery
+    # A delivery at the first goal can request a shelf already at the second.
+    replacement = first_delivery & ~second_delivery & second.any(axis=1)
+    table += replacement / (len(requested) - requested.sum())
+    for row in np.flatnonzero(tied):
+        table[row] = evaluate_context(context, joint[row], spec)
+    return table
+
+
 def marginal_delivery_reward(contexts, actions, policies, spec):
     if spec['reward_type'] != RewardType.INDIVIDUAL.value or spec['agents'] not in (4, 12) or len(spec['goals']) != 2:
         raise ValueError('This calculation requires the individual-reward four- or twelve-agent, two-goal task.')
@@ -34,7 +95,10 @@ def marginal_delivery_reward(contexts, actions, policies, spec):
         moves = ((np.arange(1 << n)[:, None] >> agent_ids) & 1).astype(bool)
         joint = moves.astype(np.int64) * Action.FORWARD.value
         for state_id in np.flatnonzero(possible):
-            table = np.array([evaluate_context(contexts[state_id], a, spec) for a in joint])
+            table = _twelve_robot_reward_table(
+                contexts[state_id], spec, moves, joint, starts[state_id], fronts[state_id],
+                shelf_pos[state_id], requested[state_id], carried[state_id], goals,
+            )
             probs = policies[state_id, :, Action.FORWARD.value].astype(np.float64)
             weights = np.where(moves, probs, 1 - probs)
             for focal in agent_ids:
