@@ -1,0 +1,53 @@
+# --- MAPPO specific parameters ---
+
+action_selector: "soft_policies"
+mask_before_softmax: True
+
+runner: "parallel"
+
+buffer_size: 10
+batch_size_run: 10
+batch_size: 10
+
+# update the target network every {} training steps
+target_update_interval_or_tau: 0.01
+
+lr: 0.00023
+hidden_dim: 64
+
+obs_agent_id: True
+obs_last_action: False
+obs_individual_obs: False
+
+agent_output_type: "pi_logits"
+learner: "gated_marginal_mappo"
+mac: "mappo_gt_mac"
+entropy_coef: 0.002
+use_rnn: False
+standardise_returns: False
+standardise_rewards: True
+q_nstep: 5 # 1 corresponds to normal r + gammaV
+critic_type: "cv_critic"
+epochs: 4
+eps_clip: 0.05
+name: "marginal_mappo_learned_gated"
+positive_reward_replay: True
+
+t_max: 4000000
+
+use_lbf_ground_truth_reward: True
+env_args:
+  key: "lbforaging:Foraging-2s-9x9-3p-2f-coop-v3"
+  time_limit: 50
+
+lr_R: 0.00043
+grad_norm_: 1.0
+joint_batch_size: 8192
+test_greedy: False
+test_final: True
+
+gate_phase: warmup
+gate_window_episodes: 1000
+gate_min_episodes: 20
+gate_required_windows: 2
+gate_tolerance: 0.25

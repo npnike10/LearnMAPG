@@ -63,8 +63,12 @@ class Logger:
 
         non_hash_keys = ["seed"]
         hash_config = {k: v for k, v in config.items() if k not in non_hash_keys}
+        if config.get("learner") == "gated_marginal_mappo":
+            # Each seed forks from its own checkpoint when its gate opens.
+            hash_config.pop("checkpoint_path", None)
+            hash_config.pop("load_step", None)
         run_options = {}
-        if config.get("learner") == "marginal_mappo_learned":
+        if config.get("learner") in ("marginal_mappo_learned", "gated_marginal_mappo"):
             hash_config["env_args"] = {k: v for k, v in config["env_args"].items() if k != "seed"}
             run_options["name"] = f"{alg_name}_seed{config['seed']}"
         self.config_hash = sha256(

@@ -10,11 +10,12 @@ from utils.lbf_ground_truth_reward import calculate_exact_lbf_common_reward_batc
 
 
 @torch.no_grad()
-def exact_marginals(predict, states, actions, probs, chunk_size):
+def exact_marginals(predict, states, actions, probs, chunk_size, return_baseline=False):
     """Enumerate raw joint actions once per state, excluding each focal policy factor."""
     batch, agents, choices = probs.shape
     powers = choices ** torch.arange(agents, device=actions.device)
     result = probs.new_zeros(batch, agents)
+    baseline = probs.new_zeros(batch) if return_baseline else None
     width = max(1, chunk_size // batch)
     for start in range(0, choices ** agents, width):
         ids = torch.arange(start, min(start + width, choices ** agents), device=actions.device)
@@ -22,11 +23,13 @@ def exact_marginals(predict, states, actions, probs, chunk_size):
         joint = joint.expand(batch, -1, -1)
         values = predict(states[:, None].expand(-1, len(ids), -1), joint)
         weights = probs.transpose(1, 2).gather(1, joint)
+        if return_baseline:
+            baseline += (values * weights.prod(-1)).sum(1)
         ones = torch.ones_like(weights[..., :1])
         left = torch.cat((ones, weights[..., :-1].cumprod(-1)), -1)
         right = torch.cat((weights[..., 1:].flip([-1]).cumprod(-1).flip([-1]), ones), -1)
         result += (values[..., None] * left * right * (joint == actions[:, None])).sum(1)
-    return result
+    return (result, baseline) if return_baseline else result
 
 
 class PositiveRewardReplay:

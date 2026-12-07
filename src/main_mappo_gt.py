@@ -6,6 +6,7 @@ import run
 from components.episode_buffer import ReplayBuffer
 from controllers.mappo_gt_controller import GroundTruthMAPPOMAC
 from learners.mappo_gt_learner import DRMAPPOGTLearner, MarginalMAPPOGTLearner
+from learners.gated_marginal_mappo import GatedMarginalMAPPOLearner
 from learners.marginal_mappo_learned import MarginalMAPPOLearnedLearner
 
 
@@ -18,6 +19,7 @@ class PolicyReplayBuffer(ReplayBuffer):
 
 if __name__ == "__main__":
     run.le_REGISTRY = dict(run.le_REGISTRY, marginal_mappo_gt=MarginalMAPPOGTLearner,
+                           gated_marginal_mappo=GatedMarginalMAPPOLearner,
                            drmappo_gt=DRMAPPOGTLearner,
                            marginal_mappo_learned=MarginalMAPPOLearnedLearner)
     run.mac_REGISTRY = dict(run.mac_REGISTRY, mappo_gt_mac=GroundTruthMAPPOMAC)
