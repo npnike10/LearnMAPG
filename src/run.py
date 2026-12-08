@@ -106,6 +106,17 @@ def run_sequential(args, logger):
 
 
 def _run_sequential(args, logger, resources):
+    if args.learner == "drmappo_gt":
+        # Older LBF run configs predate named oracle selection.
+        oracle_name = getattr(args, "ground_truth_reward_oracle", None)
+        if not oracle_name and getattr(args, "use_lbf_ground_truth_reward", False):
+            oracle_name = args.ground_truth_reward_oracle = "lbf"
+        if not oracle_name:
+            raise ValueError("DRMAPPO-GT requires a ground_truth_reward_oracle.")
+        args.use_lbf_ground_truth_reward = oracle_name == "lbf"
+        if oracle_name == "rware":
+            args.env_args["neural_reward_context"] = True
+
     # Init runner so we can get env info
     runner = r_REGISTRY[args.runner](args=args, logger=logger)
 
@@ -155,7 +166,9 @@ def _run_sequential(args, logger, resources):
         )
     if args.learner == "learnmaa2c_neural_gt_learner":
         scheme["warmup_transition"] = {"vshape": (1,), "dtype": th.uint8}
-    if args.learner == "learnmaa2c_neural_gt_learner" or (
+    if args.learner == "drmappo_gt":
+        scheme["behavior_probs"] = {"vshape": (args.n_actions,), "group": "agents"}
+    if args.learner in {"drmappo_gt", "learnmaa2c_neural_gt_learner"} or (
         args.learner == "drmaa2c_gt_learner"
         and getattr(args, "ground_truth_reward_oracle", None) in {"rware", "lbf"}
     ):

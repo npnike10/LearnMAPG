@@ -34,7 +34,9 @@ name: "drmappo_gt"
 
 t_max: 20050000
 
-use_lbf_ground_truth_reward: True
+ground_truth_reward_oracle: lbf
+# Accept historical Sacred overrides. The selected oracle determines collection.
+use_lbf_ground_truth_reward: null
 env_args:
   key: "lbforaging:Foraging-2s-9x9-3p-2f-coop-v3"
   time_limit: 50

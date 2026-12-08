@@ -11,7 +11,7 @@ import torch
 from components.episode_buffer import EpisodeBatch
 from controllers.mappo_gt_controller import GroundTruthMAPPOMAC
 from envs.gymma import GymmaWrapper
-from learners.mappo_gt_learner import MarginalMAPPOGTLearner
+from learners.mappo_gt_learner import DRMAPPOGTLearner, MarginalMAPPOGTLearner
 from learners.ppo_learner import PPOLearner
 from main_marginal_rware import MarginalRwarePPO
 from test_learnmaa2c_gt import arguments, Logger, replay_scheme
@@ -20,7 +20,8 @@ CASES = json.loads(Path(__file__).with_name("fixtures").joinpath("marginal_rewar
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c["task"] for c in CASES])
-def test_native_marginals_reach_critic(case, monkeypatch):
+@pytest.mark.parametrize("difference", [False, True], ids=["marginal", "difference"])
+def test_native_rewards_reach_critic(case, difference, monkeypatch):
     key = case["task"]
     warehouse = key.startswith("rware:")
     n = len(case["actions"][0])
@@ -61,6 +62,15 @@ def test_native_marginals_reach_critic(case, monkeypatch):
             value += step(j) * np.prod([policies[-1, i, u] for i, u in zip(varying, alternative)])
         expected[-1, focal] = value
 
+    if difference:
+        expected = np.zeros_like(expected)
+        for row, joint in enumerate(acts):
+            for focal in range(n):
+                for action in np.flatnonzero(policies[row, focal]):
+                    alt = joint.copy()
+                    alt[focal] = action
+                    expected[row, focal] += policies[row, focal, action] * (team[row] - step(alt))
+
     scheme = replay_scheme(n)
     scheme.update(avail_actions=dict(vshape=a, group="agents"), behavior_probs=dict(vshape=a, group="agents"))
     if warehouse:
@@ -70,6 +80,7 @@ def test_native_marginals_reach_critic(case, monkeypatch):
     for k, v in context.items():
         scheme[k] = dict(vshape=v.shape, dtype=torch.as_tensor(v).dtype)
     args = arguments(n=n, n_actions=a, env_args={"key": key}, epochs=4, eps_clip=.05,
+                     ground_truth_reward_oracle="rware" if warehouse else "lbf",
                      standardise_rewards=not warehouse, save_model=False, lbf_field_shape=(35, 35),
                      lbf_reward_penalty=0., lbf_normalize_reward=True, reward_oracle_spec=env.neural_reward_spec)
     groups = {"agents": n}
@@ -84,6 +95,8 @@ def test_native_marginals_reach_critic(case, monkeypatch):
     env.close()
     mac = GroundTruthMAPPOMAC(scheme, groups, args)
     cls = MarginalRwarePPO if warehouse else MarginalMAPPOGTLearner
+    if difference:
+        cls = DRMAPPOGTLearner
     learner = cls(mac, scheme, Logger(), args)
     original = PPOLearner.train_critic_sequential
     epochs = []
@@ -91,7 +104,7 @@ def test_native_marginals_reach_critic(case, monkeypatch):
     def check(self, critic, target, episode, actual, mask):
         ref = torch.tensor(expected).float()
         if self.args.standardise_rewards:
-            ref = (ref - self.rew_ms.mean) / self.rew_ms.var.sqrt()
+            ref = (ref if difference else ref - self.rew_ms.mean) / self.rew_ms.var.sqrt()
         torch.testing.assert_close(actual[:, 0], ref, atol=1e-6, rtol=1e-6)
         assert not actual.requires_grad
         epochs.append(1)

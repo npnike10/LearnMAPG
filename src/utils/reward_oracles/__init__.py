@@ -26,3 +26,31 @@ def build_reward_oracle(name, args):
         raise ValueError(
             f"Unknown ground-truth reward oracle '{name}'. Available: {available}"
         ) from exc
+
+
+def build_replay_reward_evaluator(args):
+    """Bind the configured team-reward oracle to pre-action rollout rows."""
+    name = args.ground_truth_reward_oracle
+    if name == "lbf":
+        from utils.lbf_ground_truth_reward import calculate_exact_lbf_common_reward_batch
+
+        def evaluate_lbf(batch, episode, time, actions):
+            total = calculate_exact_lbf_common_reward_batch(
+                batch["lbf_field"][episode, time], args.lbf_field_shape,
+                batch["lbf_agent_positions"][episode, time], batch["lbf_agent_levels"][episode, time],
+                actions, batch["lbf_food_spawned"][episode, time],
+                penalty=args.lbf_reward_penalty, normalize_reward=args.lbf_normalize_reward,
+            ).squeeze(-1)
+            return total / args.n_agents if args.reward_scalarisation == "mean" else total
+
+        return evaluate_lbf
+
+    oracle = build_reward_oracle(name, args)
+
+    def evaluate(batch, episode, time, actions):
+        states = batch["state"][episode, time]
+        if getattr(oracle, "requires_context", False):
+            return oracle.evaluate(states, actions, batch["reward_oracle_context"][episode, time])
+        return oracle.evaluate(states, actions)
+
+    return evaluate

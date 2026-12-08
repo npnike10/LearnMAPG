@@ -211,6 +211,7 @@ def evaluate_context(context, actions, spec):
     return rware_reward(env, actions)
 
 class ContextRewardOracle:
+    requires_context = True
 
     def __init__(self, args):
         self.spec = args.reward_oracle_spec
