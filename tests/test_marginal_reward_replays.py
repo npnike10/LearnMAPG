@@ -1,0 +1,102 @@
+"""Native reset replays for shared LBF cells and both twelve-robot warehouse ties."""
+from copy import deepcopy
+from itertools import product
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+import torch
+
+from components.episode_buffer import EpisodeBatch
+from controllers.mappo_gt_controller import GroundTruthMAPPOMAC
+from envs.gymma import GymmaWrapper
+from learners.mappo_gt_learner import MarginalMAPPOGTLearner
+from learners.ppo_learner import PPOLearner
+from main_marginal_rware import MarginalRwarePPO
+from test_learnmaa2c_gt import arguments, Logger, replay_scheme
+
+CASES = json.loads(Path(__file__).with_name("fixtures").joinpath("marginal_reward_replays.json").read_text())
+
+
+@pytest.mark.parametrize("case", CASES, ids=[c["task"] for c in CASES])
+def test_native_marginals_reach_critic(case, monkeypatch):
+    key = case["task"]
+    warehouse = key.startswith("rware:")
+    n = len(case["actions"][0])
+    a = 5 if warehouse else 6
+    env = GymmaWrapper(key=key, time_limit=500 if warehouse else 50, seed=case["seed"],
+                       pretrained_wrapper=None, common_reward=True, reward_scalarisation="sum",
+                       neural_reward_context=warehouse)
+    env.reset(seed=case["seed"])
+    for count, active in case["prefix"]:
+        joint = np.zeros(n, dtype=int)
+        for i, action in active:
+            joint[i] = action
+        for _ in range(count):
+            _, _, done, truncated, _ = env.step(joint)
+            assert not (done or truncated)
+    native = env._env.unwrapped
+    rewards = {}
+
+    def step(joint):
+        k = tuple(joint)
+        if k not in rewards:
+            rewards[k] = sum(deepcopy(native).step(joint)[1])
+        return rewards[k]
+
+    acts = np.array([*case["actions"], case["actions"][int(warehouse)]])
+    policies = np.eye(a)[acts]
+    for i in case["vary"]:
+        policies[-1, i] = np.arange(1, a + 1) / sum(range(1, a + 1))
+    team = [step(j) for j in acts]
+    np.testing.assert_allclose(team[:2], case["rewards"])
+    expected = np.tile(team, (n, 1)).T.copy()
+    for focal in range(n):
+        varying = [i for i in case["vary"] if i != focal]
+        value = 0.
+        for alternative in product(range(a), repeat=len(varying)):
+            j = acts[-1].copy()
+            j[varying] = alternative
+            value += step(j) * np.prod([policies[-1, i, u] for i, u in zip(varying, alternative)])
+        expected[-1, focal] = value
+
+    scheme = replay_scheme(n)
+    scheme.update(avail_actions=dict(vshape=a, group="agents"), behavior_probs=dict(vshape=a, group="agents"))
+    if warehouse:
+        context = {"reward_oracle_context": env.get_reward_oracle_context()}
+    else:
+        context = env.get_lbf_ground_truth_state()
+    for k, v in context.items():
+        scheme[k] = dict(vshape=v.shape, dtype=torch.as_tensor(v).dtype)
+    args = arguments(n=n, n_actions=a, env_args={"key": key}, epochs=4, eps_clip=.05,
+                     standardise_rewards=not warehouse, save_model=False, lbf_field_shape=(35, 35),
+                     lbf_reward_penalty=0., lbf_normalize_reward=True, reward_oracle_spec=env.neural_reward_spec)
+    groups = {"agents": n}
+    batch = EpisodeBatch(scheme, groups, len(acts), 2)
+    batch["filled"].fill_(1)
+    batch["avail_actions"].fill_(1)
+    for k, v in context.items():
+        batch[k][:] = torch.as_tensor(v)
+    batch["actions"][:, 0, :, 0] = torch.tensor(acts)
+    batch["reward"][:, 0, 0] = torch.tensor(team).float()
+    batch["behavior_probs"][:, 0] = torch.tensor(policies)
+    env.close()
+    mac = GroundTruthMAPPOMAC(scheme, groups, args)
+    cls = MarginalRwarePPO if warehouse else MarginalMAPPOGTLearner
+    learner = cls(mac, scheme, Logger(), args)
+    original = PPOLearner.train_critic_sequential
+    epochs = []
+
+    def check(self, critic, target, episode, actual, mask):
+        ref = torch.tensor(expected).float()
+        if self.args.standardise_rewards:
+            ref = (ref - self.rew_ms.mean) / self.rew_ms.var.sqrt()
+        torch.testing.assert_close(actual[:, 0], ref, atol=1e-6, rtol=1e-6)
+        assert not actual.requires_grad
+        epochs.append(1)
+        return original(self, critic, target, episode, actual, mask)
+
+    monkeypatch.setattr(PPOLearner, "train_critic_sequential", check)
+    learner.train(batch, 500, 0)
+    assert len(epochs) == 4
