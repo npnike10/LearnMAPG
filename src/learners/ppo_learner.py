@@ -61,6 +61,7 @@ class PPOLearner:
 
         mask = mask.repeat(1, 1, self.n_agents)
 
+        rewards = self.prepare_agent_rewards(batch, rewards, mask, t_env)
         critic_mask = mask.clone()
 
         old_mac_out = []
@@ -158,6 +159,9 @@ class PPOLearner:
                 t_env,
             )
             self.log_stats_t = t_env
+
+    def prepare_agent_rewards(self, batch, rewards, mask, t_env):
+        return rewards
 
     def train_critic_sequential(self, critic, target_critic, batch, rewards, mask):
         # Optimise critic
