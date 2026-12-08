@@ -1,0 +1,903 @@
+[
+  {
+    "id": "dispersion-2ag-2food",
+    "scenario": "dispersion",
+    "options": {
+      "n_agents": 2,
+      "n_food": 2,
+      "share_reward": true
+    },
+    "horizon": 50
+  },
+  {
+    "id": "sampling-2ag-3gaussians",
+    "scenario": "sampling",
+    "options": {
+      "n_agents": 2,
+      "shared_rew": true
+    },
+    "horizon": 50
+  },
+  {
+    "id": "dropout-2ag",
+    "scenario": "dropout",
+    "options": {
+      "n_agents": 2
+    },
+    "horizon": 50
+  },
+  {
+    "id": "transport-2ag-1package",
+    "scenario": "transport",
+    "options": {
+      "n_agents": 2,
+      "n_packages": 1
+    },
+    "horizon": 50
+  },
+  {
+    "id": "navigation-2ag-shared-goal",
+    "scenario": "navigation",
+    "options": {
+      "n_agents": 2,
+      "agents_with_same_goal": 2,
+      "shared_rew": true,
+      "collisions": false
+    },
+    "horizon": 50
+  },
+  {
+    "id": "balance-2ag",
+    "scenario": "balance",
+    "options": {
+      "n_agents": 2
+    },
+    "horizon": 50
+  },
+  {
+    "id": "wheel-2ag",
+    "scenario": "wheel",
+    "options": {
+      "n_agents": 2
+    },
+    "horizon": 50
+  },
+  {
+    "id": "navigation-2ag-separate-goals-no-collisions",
+    "scenario": "navigation",
+    "options": {
+      "n_agents": 2,
+      "shared_rew": true,
+      "collisions": false
+    },
+    "horizon": 50
+  },
+  {
+    "id": "dispersion-2ag-4food-compact",
+    "scenario": "dispersion",
+    "options": {
+      "n_agents": 2,
+      "n_food": 4,
+      "share_reward": true,
+      "food_radius": 0.09,
+      "pos_range": 0.45
+    },
+    "horizon": 50
+  },
+  {
+    "id": "dispersion-2ag-1food-compact",
+    "scenario": "dispersion",
+    "options": {
+      "n_agents": 2,
+      "n_food": 1,
+      "share_reward": true,
+      "food_radius": 0.07,
+      "pos_range": 0.55
+    },
+    "horizon": 50
+  },
+  {
+    "id": "dropout-2ag-same-start-low-energy-cost",
+    "scenario": "dropout",
+    "options": {
+      "n_agents": 2,
+      "start_same_point": true,
+      "energy_coeff": 0.002
+    },
+    "horizon": 50
+  },
+  {
+    "id": "mpe-simple-spread-2ag-2landmarks",
+    "scenario": "simple_spread",
+    "options": {
+      "n_agents": 2
+    },
+    "horizon": 50
+  },
+  {
+    "id": "ball-passage-2ag-1fixed-passage",
+    "scenario": "ball_passage",
+    "options": {
+      "n_passages": 1,
+      "fixed_passage": true
+    },
+    "horizon": 50
+  },
+  {
+    "id": "wind-flocking-2ag",
+    "scenario": "wind_flocking",
+    "options": {
+      "horizon": 50
+    },
+    "horizon": 50
+  },
+  {
+    "id": "transport-2ag-1light-package",
+    "scenario": "transport",
+    "options": {
+      "n_agents": 2,
+      "n_packages": 1,
+      "package_mass": 5
+    },
+    "horizon": 50
+  },
+  {
+    "id": "sampling-2ag-1gaussian-coarse",
+    "scenario": "sampling",
+    "horizon": 50,
+    "options": {
+      "n_agents": 2,
+      "n_gaussians": 1,
+      "shared_rew": true,
+      "grid_spacing": 0.1
+    }
+  },
+  {
+    "id": "mpe-speaker-listener-2ag-3landmarks",
+    "scenario": "simple_speaker_listener",
+    "horizon": 50,
+    "options": {}
+  },
+  {
+    "id": "dispersion-3ag-3food",
+    "scenario": "dispersion",
+    "horizon": 50,
+    "options": {
+      "n_agents": 3,
+      "n_food": 3,
+      "share_reward": true
+    }
+  },
+  {
+    "id": "dispersion-3ag-4food-compact",
+    "scenario": "dispersion",
+    "horizon": 50,
+    "options": {
+      "n_agents": 3,
+      "n_food": 4,
+      "share_reward": true,
+      "pos_range": 0.45,
+      "food_radius": 0.09
+    }
+  },
+  {
+    "id": "dropout-3ag-low-energy-cost",
+    "scenario": "dropout",
+    "horizon": 50,
+    "options": {
+      "n_agents": 3,
+      "energy_coeff": 0.002
+    }
+  },
+  {
+    "id": "sampling-3ag-1gaussian-coarse",
+    "scenario": "sampling",
+    "horizon": 50,
+    "options": {
+      "n_agents": 3,
+      "n_gaussians": 1,
+      "shared_rew": true,
+      "grid_spacing": 0.1
+    }
+  },
+  {
+    "id": "discovery-2ag-3targets-cover2-compact-independent",
+    "scenario": "discovery",
+    "options": {
+      "n_agents": 2,
+      "n_targets": 3,
+      "agents_per_target": 2,
+      "shared_reward": true,
+      "targets_respawn": true,
+      "x_semidim": 0.65,
+      "y_semidim": 0.65
+    },
+    "horizon": 50,
+    "backend": "independent",
+    "native_workers": 4
+  },
+  {
+    "id": "dropout-2ag-same-start-no-energy-cost",
+    "scenario": "dropout",
+    "options": {
+      "n_agents": 2,
+      "start_same_point": true,
+      "energy_coeff": 0.0
+    },
+    "horizon": 50,
+    "screen_stage": 2
+  },
+  {
+    "id": "dropout-3ag-random-start-no-energy-cost",
+    "scenario": "dropout",
+    "options": {
+      "n_agents": 3,
+      "energy_coeff": 0.0
+    },
+    "horizon": 50,
+    "screen_stage": 2
+  },
+  {
+    "id": "sampling-2ag-1narrow-gaussian-compact",
+    "scenario": "sampling",
+    "options": {
+      "n_agents": 2,
+      "n_gaussians": 1,
+      "cov": 0.02,
+      "xdim": 0.5,
+      "ydim": 0.5,
+      "grid_spacing": 0.125,
+      "shared_rew": true
+    },
+    "horizon": 50,
+    "screen_stage": 2
+  },
+  {
+    "id": "wind-flocking-2ag-direct-forces",
+    "scenario": "wind_flocking",
+    "options": {
+      "use_controller": false,
+      "horizon": 50
+    },
+    "horizon": 50,
+    "screen_stage": 2
+  },
+  {
+    "id": "navigation-2ag-shared-goal-sparse",
+    "scenario": "navigation",
+    "options": {
+      "n_agents": 2,
+      "agents_with_same_goal": 2,
+      "shared_rew": true,
+      "collisions": false,
+      "agent_radius": 0.15,
+      "pos_shaping_factor": 0.0,
+      "final_reward": 1.0
+    },
+    "horizon": 50,
+    "screen_stage": 2
+  },
+  {
+    "id": "navigation-2ag-separate-goals-sparse",
+    "scenario": "navigation",
+    "options": {
+      "n_agents": 2,
+      "shared_rew": true,
+      "collisions": false,
+      "agent_radius": 0.15,
+      "pos_shaping_factor": 0.0,
+      "final_reward": 1.0
+    },
+    "horizon": 50,
+    "screen_stage": 2
+  },
+  {
+    "id": "mpe-simple-spread-3ag-3landmarks",
+    "scenario": "simple_spread",
+    "options": {
+      "n_agents": 3
+    },
+    "horizon": 50,
+    "screen_stage": 2
+  },
+  {
+    "id": "mpe-simple-reference-2ag-3landmarks",
+    "scenario": "simple_reference",
+    "options": {},
+    "horizon": 50,
+    "screen_stage": 2
+  },
+  {
+    "id": "navigation-2ag-shared-goal-sparse-compact-bounded",
+    "scenario": "navigation",
+    "options": {
+      "n_agents": 2,
+      "agents_with_same_goal": 2,
+      "collisions": false,
+      "shared_rew": true,
+      "world_spawning_x": 0.3,
+      "world_spawning_y": 0.3,
+      "enforce_bounds": true,
+      "agent_radius": 0.05,
+      "pos_shaping_factor": 0.0,
+      "final_reward": 1.0
+    },
+    "horizon": 50,
+    "screen_stage": 3
+  },
+  {
+    "id": "navigation-2ag-separate-goal-sparse-compact-bounded",
+    "scenario": "navigation",
+    "options": {
+      "n_agents": 2,
+      "agents_with_same_goal": 1,
+      "collisions": false,
+      "shared_rew": true,
+      "world_spawning_x": 0.3,
+      "world_spawning_y": 0.3,
+      "enforce_bounds": true,
+      "agent_radius": 0.05,
+      "pos_shaping_factor": 0.0,
+      "final_reward": 1.0
+    },
+    "horizon": 50,
+    "screen_stage": 3
+  },
+  {
+    "id": "dispersion-2ag-2food-compact",
+    "scenario": "dispersion",
+    "options": {
+      "n_agents": 2,
+      "n_food": 2,
+      "share_reward": true,
+      "pos_range": 0.55,
+      "food_radius": 0.07
+    },
+    "horizon": 50,
+    "screen_stage": 3
+  },
+  {
+    "id": "dispersion-3ag-1food-compact",
+    "scenario": "dispersion",
+    "options": {
+      "n_agents": 3,
+      "n_food": 1,
+      "share_reward": true,
+      "pos_range": 0.55,
+      "food_radius": 0.07
+    },
+    "horizon": 50,
+    "screen_stage": 3
+  },
+  {
+    "id": "wind-flocking-2ag-relative-position-and-velocity",
+    "scenario": "wind_flocking",
+    "options": {
+      "observe_rel_pos": true,
+      "observe_rel_vel": true,
+      "horizon": 50
+    },
+    "horizon": 50,
+    "screen_stage": 3
+  },
+  {
+    "id": "het-mass-2ag-unequal-random-masses",
+    "scenario": "het_mass",
+    "options": {
+      "green_mass": 4,
+      "blue_mass": 2,
+      "mass_noise": 1
+    },
+    "horizon": 50,
+    "screen_stage": 4,
+    "native_source": "VMAS debug/het_mass.py"
+  },
+  {
+    "id": "het-mass-2ag-equal-fixed-masses",
+    "scenario": "het_mass",
+    "options": {
+      "green_mass": 2,
+      "blue_mass": 2,
+      "mass_noise": 0
+    },
+    "horizon": 50,
+    "screen_stage": 4,
+    "native_source": "VMAS debug/het_mass.py"
+  },
+  {
+    "id": "dispersion-4ag-4food",
+    "scenario": "dispersion",
+    "options": {
+      "n_agents": 4,
+      "n_food": 4,
+      "share_reward": true
+    },
+    "horizon": 50,
+    "screen_stage": 6,
+    "reward_backend": "native_target_expectation"
+  },
+  {
+    "id": "dropout-4ag-random-start",
+    "scenario": "dropout",
+    "options": {
+      "n_agents": 4
+    },
+    "horizon": 50,
+    "screen_stage": 6,
+    "reward_backend": "native_target_expectation"
+  },
+  {
+    "id": "mpe-simple-spread-4ag-4landmarks",
+    "scenario": "simple_spread",
+    "options": {
+      "n_agents": 4
+    },
+    "horizon": 50,
+    "screen_stage": 5
+  },
+  {
+    "id": "sampling-4ag-1narrow-gaussian-compact",
+    "scenario": "sampling",
+    "options": {
+      "n_agents": 4,
+      "n_gaussians": 1,
+      "cov": 0.02,
+      "xdim": 0.5,
+      "ydim": 0.5,
+      "grid_spacing": 0.125,
+      "shared_rew": true
+    },
+    "horizon": 50,
+    "screen_stage": 7,
+    "reward_backend": "native_sampling_expectation"
+  },
+  {
+    "id": "dispersion-6ag-6food",
+    "scenario": "dispersion",
+    "options": {
+      "n_agents": 6,
+      "n_food": 6,
+      "share_reward": true
+    },
+    "horizon": 50,
+    "screen_stage": 6,
+    "reward_backend": "native_target_expectation"
+  },
+  {
+    "id": "dropout-8ag-random-start",
+    "scenario": "dropout",
+    "options": {
+      "n_agents": 8
+    },
+    "horizon": 50,
+    "screen_stage": 6,
+    "reward_backend": "native_target_expectation"
+  },
+  {
+    "id": "navigation-10ag-separate-goals-no-collisions-radius005",
+    "scenario": "navigation",
+    "options": {
+      "n_agents": 10,
+      "agents_with_same_goal": 1,
+      "collisions": false,
+      "shared_rew": true,
+      "agent_radius": 0.05
+    },
+    "horizon": 50,
+    "screen_stage": 6,
+    "reward_backend": "native_target_expectation"
+  },
+  {
+    "id": "navigation-6ag-separate-goals-no-collisions-radius005",
+    "scenario": "navigation",
+    "options": {
+      "n_agents": 6,
+      "agents_with_same_goal": 1,
+      "collisions": false,
+      "shared_rew": true,
+      "agent_radius": 0.05
+    },
+    "horizon": 50,
+    "screen_stage": 6,
+    "reward_backend": "native_target_expectation"
+  },
+  {
+    "id": "dispersion-10ag-10food",
+    "scenario": "dispersion",
+    "options": {
+      "n_agents": 10,
+      "n_food": 10,
+      "share_reward": true
+    },
+    "horizon": 50,
+    "screen_stage": 6,
+    "reward_backend": "native_target_expectation"
+  },
+  {
+    "id": "dropout-6ag-random-start",
+    "scenario": "dropout",
+    "options": {
+      "n_agents": 6
+    },
+    "horizon": 50,
+    "screen_stage": 6,
+    "reward_backend": "native_target_expectation"
+  },
+  {
+    "id": "dispersion-8ag-8food",
+    "scenario": "dispersion",
+    "options": {
+      "n_agents": 8,
+      "n_food": 8,
+      "share_reward": true
+    },
+    "horizon": 50,
+    "screen_stage": 6,
+    "reward_backend": "native_target_expectation"
+  },
+  {
+    "id": "navigation-8ag-separate-goals-no-collisions-radius005",
+    "scenario": "navigation",
+    "options": {
+      "n_agents": 8,
+      "agents_with_same_goal": 1,
+      "collisions": false,
+      "shared_rew": true,
+      "agent_radius": 0.05
+    },
+    "horizon": 50,
+    "screen_stage": 6,
+    "reward_backend": "native_target_expectation"
+  },
+  {
+    "id": "dropout-10ag-random-start",
+    "scenario": "dropout",
+    "options": {
+      "n_agents": 10
+    },
+    "horizon": 50,
+    "screen_stage": 6,
+    "reward_backend": "native_target_expectation"
+  },
+  {
+    "id": "sampling-6ag-1narrow-gaussian-compact",
+    "scenario": "sampling",
+    "options": {
+      "n_agents": 6,
+      "n_gaussians": 1,
+      "cov": 0.02,
+      "xdim": 0.5,
+      "ydim": 0.5,
+      "grid_spacing": 0.125,
+      "shared_rew": true
+    },
+    "horizon": 50,
+    "screen_stage": 7,
+    "reward_backend": "native_sampling_expectation"
+  },
+  {
+    "id": "sampling-8ag-1narrow-gaussian-compact",
+    "scenario": "sampling",
+    "options": {
+      "n_agents": 8,
+      "n_gaussians": 1,
+      "cov": 0.02,
+      "xdim": 0.5,
+      "ydim": 0.5,
+      "grid_spacing": 0.125,
+      "shared_rew": true
+    },
+    "horizon": 50,
+    "screen_stage": 7,
+    "reward_backend": "native_sampling_expectation"
+  },
+  {
+    "id": "sampling-10ag-1narrow-gaussian-compact",
+    "scenario": "sampling",
+    "options": {
+      "n_agents": 10,
+      "n_gaussians": 1,
+      "cov": 0.02,
+      "xdim": 0.5,
+      "ydim": 0.5,
+      "grid_spacing": 0.125,
+      "shared_rew": true
+    },
+    "horizon": 50,
+    "screen_stage": 7,
+    "reward_backend": "native_sampling_expectation"
+  },
+  {
+    "id": "mpe-simple-spread-6ag-6landmarks",
+    "scenario": "simple_spread",
+    "options": {
+      "n_agents": 6
+    },
+    "horizon": 50,
+    "screen_stage": 8,
+    "reward_backend": "native_spread_expectation"
+  },
+  {
+    "id": "mpe-simple-spread-8ag-8landmarks",
+    "scenario": "simple_spread",
+    "options": {
+      "n_agents": 8
+    },
+    "horizon": 50,
+    "screen_stage": 8,
+    "reward_backend": "native_spread_expectation"
+  },
+  {
+    "id": "mpe-simple-spread-10ag-10landmarks",
+    "scenario": "simple_spread",
+    "options": {
+      "n_agents": 10
+    },
+    "horizon": 50,
+    "screen_stage": 8,
+    "reward_backend": "native_spread_expectation"
+  },
+  {
+    "id": "dispersion-6ag-1food-compact",
+    "scenario": "dispersion",
+    "options": {
+      "n_agents": 6,
+      "n_food": 1,
+      "share_reward": true,
+      "pos_range": 0.55,
+      "food_radius": 0.07
+    },
+    "horizon": 50,
+    "screen_stage": 9,
+    "reward_backend": "native_target_expectation"
+  },
+  {
+    "id": "dropout-6ag-random-start-energy0002",
+    "scenario": "dropout",
+    "options": {
+      "n_agents": 6,
+      "energy_coeff": 0.002
+    },
+    "horizon": 50,
+    "screen_stage": 9,
+    "reward_backend": "native_target_expectation"
+  },
+  {
+    "id": "navigation-6ag-two-shared-goals-no-collisions-radius005",
+    "scenario": "navigation",
+    "options": {
+      "n_agents": 6,
+      "agents_with_same_goal": 3,
+      "split_goals": true,
+      "collisions": false,
+      "shared_rew": true,
+      "agent_radius": 0.05
+    },
+    "horizon": 50,
+    "screen_stage": 9,
+    "reward_backend": "native_target_expectation"
+  },
+  {
+    "id": "dispersion-10ag-1food-compact",
+    "scenario": "dispersion",
+    "options": {
+      "n_agents": 10,
+      "n_food": 1,
+      "share_reward": true,
+      "pos_range": 0.55,
+      "food_radius": 0.07
+    },
+    "horizon": 50,
+    "screen_stage": 9,
+    "reward_backend": "native_target_expectation"
+  },
+  {
+    "id": "dropout-10ag-random-start-energy0002",
+    "scenario": "dropout",
+    "options": {
+      "n_agents": 10,
+      "energy_coeff": 0.002
+    },
+    "horizon": 50,
+    "screen_stage": 9,
+    "reward_backend": "native_target_expectation"
+  },
+  {
+    "id": "navigation-10ag-two-shared-goals-no-collisions-radius005",
+    "scenario": "navigation",
+    "options": {
+      "n_agents": 10,
+      "agents_with_same_goal": 5,
+      "split_goals": true,
+      "collisions": false,
+      "shared_rew": true,
+      "agent_radius": 0.05
+    },
+    "horizon": 50,
+    "screen_stage": 9,
+    "reward_backend": "native_target_expectation"
+  },
+  {
+    "id": "passage-5ag-1opening",
+    "scenario": "passage",
+    "options": {
+      "n_passages": 1,
+      "shared_reward": true
+    },
+    "agent_count": 5,
+    "screen_stage": 10,
+    "horizon": 50,
+    "reward_backend": "native_passage_expectation"
+  },
+  {
+    "id": "passage-5ag-4openings",
+    "scenario": "passage",
+    "options": {
+      "n_passages": 4,
+      "shared_reward": true
+    },
+    "agent_count": 5,
+    "screen_stage": 10,
+    "horizon": 50,
+    "reward_backend": "native_passage_expectation"
+  },
+  {
+    "id": "dispersion-6ag-4food-compact",
+    "scenario": "dispersion",
+    "horizon": 50,
+    "options": {
+      "n_agents": 6,
+      "n_food": 4,
+      "share_reward": true,
+      "pos_range": 0.45,
+      "food_radius": 0.09
+    },
+    "screen_stage": 9,
+    "reward_backend": "native_target_expectation"
+  },
+  {
+    "id": "dispersion-8ag-4food-compact",
+    "scenario": "dispersion",
+    "horizon": 50,
+    "options": {
+      "n_agents": 8,
+      "n_food": 4,
+      "share_reward": true,
+      "pos_range": 0.45,
+      "food_radius": 0.09
+    },
+    "screen_stage": 9,
+    "reward_backend": "native_target_expectation"
+  },
+  {
+    "id": "dispersion-10ag-4food-compact",
+    "scenario": "dispersion",
+    "horizon": 50,
+    "options": {
+      "n_agents": 10,
+      "n_food": 4,
+      "share_reward": true,
+      "pos_range": 0.45,
+      "food_radius": 0.09
+    },
+    "screen_stage": 9,
+    "reward_backend": "native_target_expectation"
+  },
+  {
+    "id": "mpe-world-comm-6foragers-2food-0adversaries",
+    "scenario": "simple_world_comm",
+    "agent_count": 6,
+    "options": {
+      "num_good_agents": 6,
+      "num_adversaries": 0,
+      "num_food": 2
+    },
+    "horizon": 50,
+    "screen_stage": 11,
+    "reward_backend": "native_own_payoff_expectation"
+  },
+  {
+    "id": "mpe-world-comm-10foragers-2food-0adversaries",
+    "scenario": "simple_world_comm",
+    "agent_count": 10,
+    "options": {
+      "num_good_agents": 10,
+      "num_adversaries": 0,
+      "num_food": 2
+    },
+    "horizon": 50,
+    "screen_stage": 11,
+    "reward_backend": "native_own_payoff_expectation"
+  },
+  {
+    "id": "navigation-8ag-separate-goals-no-collisions-radius005-completion8",
+    "scenario": "navigation",
+    "options": {
+      "n_agents": 8,
+      "agents_with_same_goal": 1,
+      "collisions": false,
+      "shared_rew": true,
+      "agent_radius": 0.05,
+      "final_reward": 8.0
+    },
+    "horizon": 50,
+    "screen_stage": 9,
+    "reward_backend": "native_target_expectation",
+    "first_seed_minimum_steps": 600000
+  },
+  {
+    "id": "discovery-6ag-7targets-cover2-agent-lidar",
+    "scenario": "discovery",
+    "options": {
+      "n_agents": 6,
+      "n_targets": 7,
+      "agents_per_target": 2,
+      "shared_reward": true,
+      "targets_respawn": true,
+      "use_agent_lidar": true
+    },
+    "agent_count": 6,
+    "horizon": 50,
+    "reward_backend": "native_discovery_expectation",
+    "screen_stage": 12
+  },
+  {
+    "id": "sampling-10ag-1narrow-gaussian-compact-grid16x16",
+    "scenario": "sampling",
+    "options": {
+      "n_agents": 10,
+      "n_gaussians": 1,
+      "cov": 0.02,
+      "xdim": 0.5,
+      "ydim": 0.5,
+      "grid_spacing": 0.0625,
+      "shared_rew": true
+    },
+    "horizon": 50,
+    "screen_stage": 9,
+    "reward_backend": "native_sampling_expectation",
+    "agent_count": 10
+  },
+  {
+    "id": "discovery-6ag-7targets-cover2-default-lidar",
+    "scenario": "discovery",
+    "options": {
+      "n_agents": 6,
+      "n_targets": 7,
+      "agents_per_target": 2,
+      "shared_reward": true,
+      "targets_respawn": true,
+      "use_agent_lidar": false
+    },
+    "agent_count": 6,
+    "horizon": 50,
+    "reward_backend": "native_discovery_expectation",
+    "screen_stage": 9,
+    "requires_primary_large": {
+      "task": "discovery-6ag-7targets-cover2-agent-lidar",
+      "budget": 200000
+    }
+  },
+  {
+    "id": "discovery-6ag-7targets-cover2-agent-lidar-cover-radius035",
+    "scenario": "discovery",
+    "options": {
+      "n_agents": 6,
+      "n_targets": 7,
+      "agents_per_target": 2,
+      "shared_reward": true,
+      "targets_respawn": true,
+      "use_agent_lidar": true,
+      "covering_range": 0.35
+    },
+    "agent_count": 6,
+    "horizon": 50,
+    "reward_backend": "native_discovery_expectation",
+    "screen_stage": 9,
+    "requires_primary_large": {
+      "task": "discovery-6ag-7targets-cover2-agent-lidar",
+      "budget": 200000,
+      "after_failed_confirmation": true
+    }
+  }
+]
