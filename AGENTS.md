@@ -28,4 +28,6 @@
 
 - When I already have an interactive allocation, give me a short command to run inside it. Submit scheduler jobs only when I ask.
 - Keep one-off launchers outside the repo unless I ask to retain them.
+- Publish reusable method code, runnable configuration, and self-contained regression tests. Keep training outputs, model weights, plots, one-off probes, and internal debugging or experiment reports local. Use `results/` for outputs, `experiments/local/` for prototypes, and `docs/internal/` for notes.
+- Stage the intended paths explicitly. Before pushing, inspect both the staged diff and the commits ahead of the destination branch for generated files or local-only dependencies.
 - Preserve the project's W&B naming and grouping conventions. Seed replicates of the same experimental condition should share a group. Use the individual run display name for seed or replicate labels. When changing a launcher or logger, verify that replicate-specific fields do not split the group.

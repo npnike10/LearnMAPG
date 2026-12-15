@@ -55,3 +55,14 @@ nohup.out
 /local.env
 /configs/analysis/stage_gate_tuning_comparison.json
 /docs/hyperparameter_selection.md
+
+# Local prototypes, debugging notes, and temporary test outputs
+/experiments/local/
+/docs/internal/
+/scratch/
+.pytest_cache/
+
+# Archived pilot and local plot-gallery tools retained for reproducing past runs
+/scripts/analysis/micro_mappo_pilot.py
+/src/config/envs/micro_lbf_paired_pilot.yaml
+/scripts/analysis/publish_plot.py
