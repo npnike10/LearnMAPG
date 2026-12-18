@@ -66,3 +66,18 @@ nohup.out
 /scripts/analysis/micro_mappo_pilot.py
 /src/config/envs/micro_lbf_paired_pilot.yaml
 /scripts/analysis/publish_plot.py
+/scripts/backup_to_campuscluster.sh
+
+# The project sometimes links results into a worktree as a symlink.
+/results
+
+# Internal test notes, private Git bundles, and standalone experiment files
+/tests/internal/
+*.bundle
+*.jsonl
+*.pkl
+*.pickle
+*.joblib
+*.parquet
+*.onnx
+*.tsv
