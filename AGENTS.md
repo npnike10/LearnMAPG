@@ -26,8 +26,9 @@
 
 ## Git
 
-- Commit reusable code, required configuration, self-contained tests, and project guidance.
-- Give each study an ignored `results/<study>/` directory for prototypes, ad hoc tests, internal reports, numerical results, plots, logs, and model weights. Use `results/plots/` for the shared gallery.
+- Commit reusable code, required configuration, self-contained regression tests for supported features, and project guidance.
+- Keep test-only environments, their adapters, and their configurations out of Git.
+- Give each study an ignored `results/<study>/` directory for prototypes, ad hoc tests, internal reports, numerical results, logs, and model weights. Keep existing and future plots in their agreed locations, including `results/plots/` for the shared gallery.
 - Keep shared exclusions in `.gitignore` consistent across active branches and machines.
 - Stage explicit paths. Review the staged diff before committing and every outgoing commit before pushing. Check tracked files for embedded results and dependencies on local files.
 - Verify the revision and local changes in use on each machine. Propagate relevant updates before new runs.
