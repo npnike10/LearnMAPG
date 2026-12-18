@@ -24,6 +24,15 @@
 - For comparisons against the existing set of roughly six to seven tuned baselines, preserve the return-target behavior used during tuning. The legacy n-step actor–critic code can bootstrap after a true terminal transition. Check the learner involved: baseline algorithms use different target implementations.
 - Keep corrected boundary handling as an explicit experimental option. Record which setting each result used, and flag a mismatch before treating runs as directly comparable. A project-wide correction would require revisiting the affected baselines' tuning and results. Discuss that cost with me before changing the comparison protocol.
 
+## Git
+
+- Commit reusable code, required configuration, self-contained tests, and project guidance.
+- Give each study an ignored `results/<study>/` directory for prototypes, ad hoc tests, internal reports, numerical results, plots, logs, and model weights. Use `results/plots/` for the shared gallery.
+- Keep shared exclusions in `.gitignore` consistent across active branches and machines.
+- Stage explicit paths. Review the staged diff before committing and every outgoing commit before pushing. Check tracked files for embedded results and dependencies on local files.
+- Verify the revision and local changes in use on each machine. Propagate relevant updates before new runs.
+- Retire temporary branches and worktrees after checking for active jobs, references, and unique files, including ignored files.
+
 ## Running experiments
 
 - When I already have an interactive allocation, give me a short command to run inside it. Submit scheduler jobs only when I ask.
