@@ -1,0 +1,134 @@
+"""Contracts captured on the original subprocess ParallelRunner."""
+
+import logging
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import torch
+import yaml
+
+from components.action_selectors import SoftPoliciesSelector
+from components.transforms import OneHot
+from run import run_sequential
+from runners.parallel_runner import ParallelRunner
+from utils.logging import Logger
+
+
+def config(algorithm, key, size=2, limit=3, **options):
+    root = Path(__file__).parents[1] / "src/config"
+    params = {}
+    for path in ("default", "envs/gymma", f"algs/{algorithm}"):
+        params.update(yaml.safe_load((root / f"{path}.yaml").read_text()))
+    params["env_args"].update(key=key, time_limit=limit, seed=42, **options)
+    params.update(
+        device="cpu", use_cuda=False, seed=42, t_max=0, batch_size_run=size,
+        batch_size=size, buffer_size=size, test_nepisode=2 * size, unique_token="test",
+    )
+    return SimpleNamespace(**params)
+
+
+def setup_runner(args, mac):
+    runner = ParallelRunner(args, Logger(logging.getLogger(__name__)))
+    info = runner.get_env_info()
+    args.n_agents = info["n_agents"]
+    args.n_actions = info["n_actions"]
+    scheme = {
+        "state": {"vshape": info["state_shape"]},
+        "obs": {"vshape": info["obs_shape"], "group": "agents"},
+        "actions": {"vshape": (1,), "group": "agents", "dtype": torch.long},
+        "avail_actions": {"vshape": (args.n_actions,), "group": "agents", "dtype": torch.int},
+        "reward": {"vshape": (1 if args.common_reward else args.n_agents,)},
+        "terminated": {"vshape": (1,), "dtype": torch.uint8},
+    }
+    preprocess = {"actions": ("actions_onehot", [OneHot(args.n_actions)])}
+    runner.setup(scheme, {"agents": args.n_agents}, preprocess, mac)
+    return runner
+
+
+def test_staggered_subprocess_episodes():
+    args = config("maa2c", "StageGateMMDP-v0", size=3, limit=4, n_agents=2)
+    calls = []
+
+    def select(batch, t_ep, bs, **kwargs):
+        calls.append(bs.copy())
+        # Two successes at different times, one timeout in the middle row.
+        return torch.tensor([[int(i == 2 and t_ep == 0), int(i != 1)] for i in bs])
+
+    mac = SimpleNamespace(init_hidden=lambda batch_size: None, select_actions=select,
+                          action_selector=None)
+    runner = setup_runner(args, mac)
+    try:
+        batch = runner.run()
+        # EPyMARL samples and stores one extra action on every final observation.
+        assert calls == [[0, 1, 2]] * 3 + [[1, 2], [1]]
+        assert runner.t_env == 9
+        assert batch["filled"].squeeze(-1).tolist() == [
+            [1, 1, 1, 0, 0], [1, 1, 1, 1, 1], [1, 1, 1, 1, 0]
+        ]
+        assert batch["terminated"].nonzero().tolist() == [[0, 1, 0], [2, 2, 0]]
+        assert batch["reward"].sum(1).flatten().tolist() == [2, 0, 2]
+        assert batch["obs"][[0, 1, 2], [2, 4, 3], 0].argmax(-1).tolist() == [2, 1, 2]
+        assert torch.equal(batch["state"], batch["obs"].flatten(2))
+        assert torch.equal(batch["actions_onehot"].sum(-1), batch["filled"].expand(-1, -1, 2))
+        assert runner.logger.stats["episode_limit_mean"] == [(9, 1 / 3)]
+        assert runner.logger.stats["ep_length_mean"] == [(9, 3)]
+    finally:
+        runner.close_env()
+        for worker in runner.ps:
+            worker.join(timeout=5)
+
+
+@pytest.mark.parametrize("algorithm", ["mappo", "maa2c"])
+def test_sampled_evaluation_and_checkpoint(algorithm, monkeypatch, tmp_path):
+    pytest.importorskip("vmas")
+    pytest.importorskip("shimmy")
+    args = config(algorithm, "vmas-simple_spread")
+    args.local_results_path = str(tmp_path)
+    assert args.test_greedy and args.action_selector == "soft_policies"
+    samples, calls = [], []
+    select = SoftPoliciesSelector.select_action
+    rollout = ParallelRunner.run
+
+    def check_sample(self, agent_inputs, avail_actions, t_env, test_mode=False):
+        with torch.random.fork_rng(devices=[]):
+            expected = torch.distributions.Categorical(agent_inputs).sample()
+        actual = select(self, agent_inputs, avail_actions, t_env, test_mode)
+        assert torch.equal(actual, expected)
+        if test_mode:
+            samples.append((actual != agent_inputs.argmax(-1)).any().item())
+        return actual
+
+    def record(self, test_mode=False):
+        batch = rollout(self, test_mode)
+        calls.append((test_mode, self.t_env, batch["obs"][:, 0].clone()))
+        # Gymma's outer TimeLimit does not set info["episode_limit"] for VMAS.
+        assert batch["terminated"].squeeze(-1).tolist() == [[0, 0, 1, 0]] * 2
+        assert batch["filled"].all()
+        return batch
+
+    monkeypatch.setattr(SoftPoliciesSelector, "select_action", check_sample)
+    monkeypatch.setattr(ParallelRunner, "run", record)
+    torch.manual_seed(42)
+    logger = Logger(logging.getLogger(__name__))
+    run_sequential(args, logger)
+    assert [(test, t) for test, t, _ in calls] == [(False, 6), (True, 6), (True, 6)]
+    assert len(samples) == 8 and any(samples)
+    assert logger.stats["test_ep_length_mean"] == [(6, 3)]
+    assert len(logger.stats["test_return_mean"]) == 1
+    assert len(logger.stats["pg_loss"]) == 1
+    assert not torch.equal(calls[1][2], calls[2][2])
+
+    # Checkpoint evaluation starts a fresh environment and runs test_nepisode
+    # whole batches, unlike periodic evaluation's test_nepisode episodes.
+    args.checkpoint_path = str(tmp_path / "models/test")
+    args.evaluate = True
+    logger = Logger(logging.getLogger(__name__))
+    samples.clear()
+    run_sequential(args, logger)
+    assert [(test, t) for test, t, _ in calls[3:]] == [(True, 6)] * 4
+    assert len(samples) == 16 and any(samples)
+    assert torch.equal(calls[0][2], calls[3][2])
+    assert logger.stats["test_ep_length_mean"] == [(6, 3)] * 2
+    assert len(logger.stats["test_return_mean"]) == 2
+    assert not logger.stats["pg_loss"]
