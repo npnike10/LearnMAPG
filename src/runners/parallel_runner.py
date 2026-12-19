@@ -1,12 +1,10 @@
 from functools import partial
-from .neural_warmup import warmup_actions
-from multiprocessing import Pipe, Process
 
 import numpy as np
 
 from components.episode_buffer import EpisodeBatch
-from envs import REGISTRY as env_REGISTRY
-from envs import register_smac, register_smacv2
+from .env_execution import SubprocessBackend
+from .neural_warmup import warmup_actions
 
 
 # Based (very) heavily on SubprocVecEnv from OpenAI Baselines
@@ -17,38 +15,9 @@ class ParallelRunner:
         self.logger = logger
         self.batch_size = self.args.batch_size_run
 
-        # Make subprocesses for the envs
-        self.parent_conns, self.worker_conns = zip(
-            *[Pipe() for _ in range(self.batch_size)]
-        )
-
-        # registering both smac and smacv2 causes a pysc2 error
-        # --> dynamically register the needed env
-        if self.args.env == "sc2":
-            register_smac()
-        elif self.args.env == "sc2v2":
-            register_smacv2()
-
-        env_fn = env_REGISTRY[self.args.env]
-        env_args = [self.args.env_args.copy() for _ in range(self.batch_size)]
-        for i in range(self.batch_size):
-            env_args[i]["seed"] += i
-            env_args[i]["common_reward"] = self.args.common_reward
-            env_args[i]["reward_scalarisation"] = self.args.reward_scalarisation
-        self.ps = [
-            Process(
-                target=env_worker,
-                args=(worker_conn, CloudpickleWrapper(partial(env_fn, **env_arg))),
-            )
-            for env_arg, worker_conn in zip(env_args, self.worker_conns)
-        ]
-
-        for p in self.ps:
-            p.daemon = True
-            p.start()
-
-        self.parent_conns[0].send(("get_env_info", None))
-        self.env_info = self.parent_conns[0].recv()
+        self.backend = SubprocessBackend(args)
+        self.ps = self.backend.ps
+        self.env_info = self.backend.env_info
         self.episode_limit = self.env_info["episode_limit"]
 
         self.t = 0
@@ -77,60 +46,32 @@ class ParallelRunner:
         self.groups = groups
         self.preprocess = preprocess
 
+        self.observation_fields = ["state", "avail_actions", "obs"]
+        if "lbf_field" in scheme:
+            self.observation_fields.extend([
+                "lbf_field", "lbf_agent_positions", "lbf_agent_levels", "lbf_food_spawned",
+            ])
+        if "reward_oracle_context" in scheme:
+            self.observation_fields.append("reward_oracle_context")
+
     def get_env_info(self):
         return self.env_info
 
     def save_replay(self):
-        self.parent_conns[0].send(("save_replay", None))
+        self.backend.save_replay()
 
     def close_env(self):
-        for parent_conn in self.parent_conns:
-            parent_conn.send(("close", None))
+        self.backend.close()
 
     def reset(self):
         self.batch = self.new_batch()
-
-        # Reset the envs
-        for parent_conn in self.parent_conns:
-            parent_conn.send(("reset", None))
-
-        pre_transition_data = {"state": [], "avail_actions": [], "obs": []}
-        if "lbf_field" in self.scheme:
-            pre_transition_data.update(
-                {
-                    "lbf_field": [],
-                    "lbf_agent_positions": [],
-                    "lbf_agent_levels": [],
-                    "lbf_food_spawned": [],
-                }
-            )
-        contexts = []
-        # Get the obs, state and avail_actions back
-        for parent_conn in self.parent_conns:
-            data = parent_conn.recv()
-            if 'reward_oracle_context' in data: contexts.append(data['reward_oracle_context'])
-            pre_transition_data["state"].append(data["state"])
-            pre_transition_data["avail_actions"].append(data["avail_actions"])
-            pre_transition_data["obs"].append(data["obs"])
-            if "lbf_field" in self.scheme:
-                pre_transition_data["lbf_field"].append(data["lbf_field"])
-                pre_transition_data["lbf_agent_positions"].append(
-                    data["lbf_agent_positions"]
-                )
-                pre_transition_data["lbf_agent_levels"].append(data["lbf_agent_levels"])
-                pre_transition_data["lbf_food_spawned"].append(data["lbf_food_spawned"])
-
-        if 'reward_oracle_context' in self.scheme:
-            pre_transition_data['reward_oracle_context'] = contexts
-        self.batch.update(pre_transition_data, ts=0)
-
+        self.batch.update(self.backend.reset(self.observation_fields), ts=0)
         self.t = 0
         self.env_steps_this_run = 0
 
     def run(self, test_mode=False):
         self.reset()
 
-        all_terminated = False
         if self.args.common_reward:
             episode_returns = [0 for _ in range(self.batch_size)]
         else:
@@ -139,144 +80,66 @@ class ParallelRunner:
             ]
         episode_lengths = [0 for _ in range(self.batch_size)]
         self.mac.init_hidden(batch_size=self.batch_size)
-        terminated = [False for _ in range(self.batch_size)]
-        envs_not_terminated = [
-            b_idx for b_idx, termed in enumerate(terminated) if not termed
-        ]
-        final_env_infos = []  # may store extra stats like battle won. this is filled in ORDER OF TERMINATION
+        selected = list(range(self.batch_size))
+        active = selected
+        positions = slice(None)
+        final_env_infos = []
 
-        while True:
-            # Pass the entire batch of experiences up till now to the agents
-            # Receive the actions for each agent at this timestep in a batch for each un-terminated env
+        while selected:
+            # Select for every observation just written, including the final one.
+            # Only continuing rows take a step or count towards warmup and t_env.
             actions = self.mac.select_actions(
-                self.batch,
-                t_ep=self.t,
-                t_env=self.t_env,
-                bs=envs_not_terminated,
-                test_mode=test_mode,
+                self.batch, t_ep=self.t, t_env=self.t_env, bs=selected, test_mode=test_mode,
             )
-            real_envs = [idx for idx in envs_not_terminated if not terminated[idx]]
-            warmup = None
-            if 'warmup_transition' in self.scheme:
-                positions = [envs_not_terminated.index(idx) for idx in real_envs]
-                selected, warmup = warmup_actions(actions[positions], self.batch['avail_actions'][real_envs,self.t],
-                    self.t_env+self.env_steps_this_run, self.args, test_mode)
+            if "warmup_transition" in self.scheme and active:
+                chosen, warmup = warmup_actions(
+                    actions[positions], self.batch["avail_actions"][active, self.t],
+                    self.t_env + self.env_steps_this_run, self.args, test_mode,
+                )
                 actions = actions.clone()
-                actions[positions] = selected
-                if real_envs:
-                    self.batch.update({'warmup_transition': warmup[:,None]}, bs=real_envs, ts=self.t, mark_filled=False)
-            cpu_actions = actions.to("cpu").numpy()
-
-            # Update the actions taken
-            actions_chosen = {"actions": actions.unsqueeze(1)}
-            self.batch.update(
-                actions_chosen, bs=envs_not_terminated, ts=self.t, mark_filled=False
-            )
-
-            # Send actions to each env
-            action_idx = 0
-            for idx, parent_conn in enumerate(self.parent_conns):
-                if idx in envs_not_terminated:  # We produced actions for this env
-                    if not terminated[
-                        idx
-                    ]:  # Only send the actions to the env if it hasn't terminated
-                        parent_conn.send(("step", cpu_actions[action_idx]))
-                    action_idx += 1  # actions is not a list over every env
-                    if idx == 0 and test_mode and self.args.render:
-                        parent_conn.send(("render", None))
-
-            # Update envs_not_terminated
-            envs_not_terminated = [
-                b_idx for b_idx, termed in enumerate(terminated) if not termed
-            ]
-            all_terminated = all(terminated)
-            if all_terminated:
-                break
-
-            # Post step data we will insert for the current timestep
-            post_transition_data = {"reward": [], "terminated": []}
-            # Data for the next step we will insert in order to select an action
-            pre_transition_data = {"state": [], "avail_actions": [], "obs": []}
-            if "lbf_field" in self.scheme:
-                pre_transition_data.update(
-                    {
-                        "lbf_field": [],
-                        "lbf_agent_positions": [],
-                        "lbf_agent_levels": [],
-                        "lbf_food_spawned": [],
-                    }
+                actions[positions] = chosen
+                self.batch.update(
+                    {"warmup_transition": warmup[:, None]}, bs=active, ts=self.t, mark_filled=False
                 )
 
-            if 'reward_oracle_context' in self.scheme:
-                pre_transition_data['reward_oracle_context'] = []
-            # Receive data back for each unterminated env
-            for idx, parent_conn in enumerate(self.parent_conns):
-                if not terminated[idx]:
-                    data = parent_conn.recv()
-                    if 'reward_oracle_context' in self.scheme:
-                        pre_transition_data['reward_oracle_context'].append(data['reward_oracle_context'])
-                    # Remaining data for this current timestep
-                    post_transition_data["reward"].append((data["reward"],))
-
-                    episode_returns[idx] += data["reward"]
-                    episode_lengths[idx] += 1
-                    if not test_mode:
-                        self.env_steps_this_run += 1
-
-                    env_terminated = False
-                    if data["terminated"]:
-                        final_env_infos.append(data["info"])
-                    if data["terminated"] and not data["info"].get(
-                        "episode_limit", False
-                    ):
-                        env_terminated = True
-                    terminated[idx] = data["terminated"]
-                    post_transition_data["terminated"].append((env_terminated,))
-
-                    # Data for the next timestep needed to select an action
-                    pre_transition_data["state"].append(data["state"])
-                    pre_transition_data["avail_actions"].append(data["avail_actions"])
-                    pre_transition_data["obs"].append(data["obs"])
-                    if "lbf_field" in self.scheme:
-                        pre_transition_data["lbf_field"].append(data["lbf_field"])
-                        pre_transition_data["lbf_agent_positions"].append(
-                            data["lbf_agent_positions"]
-                        )
-                        pre_transition_data["lbf_agent_levels"].append(
-                            data["lbf_agent_levels"]
-                        )
-                        pre_transition_data["lbf_food_spawned"].append(
-                            data["lbf_food_spawned"]
-                        )
-
-            # Add post_transiton data into the batch
             self.batch.update(
-                post_transition_data,
-                bs=envs_not_terminated,
-                ts=self.t,
-                mark_filled=False,
+                {"actions": actions.unsqueeze(1)}, bs=selected, ts=self.t, mark_filled=False
             )
+            if active:
+                step = self.backend.step(active, actions[positions], self.observation_fields)
+            if test_mode and self.args.render and 0 in selected:
+                self.backend.render()
+            if not active:
+                break
 
-            # Move onto the next timestep
+            post_transition_data = {"reward": [], "terminated": []}
+            continuing = []
+            positions = []
+            rows = zip(active, step.rewards, step.done, step.infos, strict=True)
+            for pos, (idx, reward, done, info) in enumerate(rows):
+                post_transition_data["reward"].append((reward,))
+                post_transition_data["terminated"].append(
+                    (done and not info.get("episode_limit", False),)
+                )
+                episode_returns[idx] += reward
+                episode_lengths[idx] += 1
+                if done:
+                    final_env_infos.append(info)
+                else:
+                    positions.append(pos)
+                    continuing.append(idx)
+
+            if not test_mode:
+                self.env_steps_this_run += len(active)
+            self.batch.update(post_transition_data, bs=active, ts=self.t, mark_filled=False)
             self.t += 1
-
-            # Add the pre-transition data
-            self.batch.update(
-                pre_transition_data, bs=envs_not_terminated, ts=self.t, mark_filled=True
-            )
+            self.batch.update(step.observations, bs=active, ts=self.t)
+            selected, active = active, continuing
 
         if not test_mode:
             self.t_env += self.env_steps_this_run
 
-        # Get stats back for each env
-        for parent_conn in self.parent_conns:
-            parent_conn.send(("get_stats", None))
-
-        env_stats = []
-        for parent_conn in self.parent_conns:
-            env_stat = parent_conn.recv()
-            env_stats.append(env_stat)
-
+        self.backend.get_stats()
         cur_stats = self.test_stats if test_mode else self.train_stats
         cur_returns = self.test_returns if test_mode else self.train_returns
         log_prefix = "test_" if test_mode else ""
@@ -338,85 +201,3 @@ class ParallelRunner:
                     prefix + k + "_mean", v / stats["n_episodes"], self.t_env
                 )
         stats.clear()
-
-
-def env_worker(remote, env_fn):
-    # Make environment
-    env = env_fn.x()
-    while True:
-        cmd, data = remote.recv()
-        if cmd == "step":
-            actions = data
-            # Take a step in the environment
-            _, reward, terminated, truncated, env_info = env.step(actions)
-            terminated = terminated or truncated
-            # Return the observations, avail_actions and state to make the next action
-            state = env.get_state()
-            avail_actions = env.get_avail_actions()
-            obs = env.get_obs()
-            step_payload = {
-                # Data for the next timestep needed to pick an action
-                "state": state,
-                "avail_actions": avail_actions,
-                "obs": obs,
-                # Rest of the data for the current timestep
-                "reward": reward,
-                "terminated": terminated,
-                "info": env_info,
-            }
-            if hasattr(env, "get_lbf_ground_truth_state"):
-                lbf_data = env.get_lbf_ground_truth_state()
-                if lbf_data is not None:
-                    step_payload.update(lbf_data)
-            if hasattr(env, 'get_reward_oracle_context'):
-                context = env.get_reward_oracle_context()
-                if context is not None: step_payload['reward_oracle_context'] = context
-            remote.send(step_payload)
-        elif cmd == "reset":
-            env.reset()
-            reset_payload = {
-                "state": env.get_state(),
-                "avail_actions": env.get_avail_actions(),
-                "obs": env.get_obs(),
-            }
-            if hasattr(env, "get_lbf_ground_truth_state"):
-                lbf_data = env.get_lbf_ground_truth_state()
-                if lbf_data is not None:
-                    reset_payload.update(lbf_data)
-            if hasattr(env, 'get_reward_oracle_context'):
-                context = env.get_reward_oracle_context()
-                if context is not None: reset_payload['reward_oracle_context'] = context
-            remote.send(reset_payload)
-        elif cmd == "close":
-            env.close()
-            remote.close()
-            break
-        elif cmd == "get_env_info":
-            remote.send(env.get_env_info())
-        elif cmd == "get_stats":
-            remote.send(env.get_stats())
-        elif cmd == "render":
-            env.render()
-        elif cmd == "save_replay":
-            env.save_replay()
-        else:
-            raise NotImplementedError
-
-
-class CloudpickleWrapper:
-    """
-    Uses cloudpickle to serialize contents (otherwise multiprocessing tries to use pickle)
-    """
-
-    def __init__(self, x):
-        self.x = x
-
-    def __getstate__(self):
-        import cloudpickle
-
-        return cloudpickle.dumps(self.x)
-
-    def __setstate__(self, ob):
-        import pickle
-
-        self.x = pickle.loads(ob)

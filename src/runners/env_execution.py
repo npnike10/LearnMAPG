@@ -1,0 +1,171 @@
+"""Environment execution for ParallelRunner. All step outputs follow active row order."""
+
+from functools import partial
+from multiprocessing import Pipe, Process
+from typing import NamedTuple
+
+from envs import REGISTRY as env_REGISTRY
+from envs import register_smac, register_smacv2
+
+
+class EnvStep(NamedTuple):
+    observations: dict
+    rewards: list
+    done: list
+    infos: list
+
+
+class SubprocessBackend:
+    """One Gymma or other MultiAgentEnv per worker, as in the original runner."""
+
+    def __init__(self, args):
+        self.batch_size = args.batch_size_run
+        # Make subprocesses for the envs
+        self.parent_conns, self.worker_conns = zip(
+            *[Pipe() for _ in range(self.batch_size)]
+        )
+
+        # registering both smac and smacv2 causes a pysc2 error
+        # --> dynamically register the needed env
+        if args.env == "sc2":
+            register_smac()
+        elif args.env == "sc2v2":
+            register_smacv2()
+
+        env_fn = env_REGISTRY[args.env]
+        env_args = [args.env_args.copy() for _ in range(self.batch_size)]
+        for i in range(self.batch_size):
+            env_args[i]["seed"] += i
+            env_args[i]["common_reward"] = args.common_reward
+            env_args[i]["reward_scalarisation"] = args.reward_scalarisation
+        self.ps = [
+            Process(
+                target=env_worker,
+                args=(worker_conn, CloudpickleWrapper(partial(env_fn, **env_arg))),
+            )
+            for env_arg, worker_conn in zip(env_args, self.worker_conns)
+        ]
+
+        for p in self.ps:
+            p.daemon = True
+            p.start()
+
+        self.parent_conns[0].send(("get_env_info", None))
+        self.env_info = self.parent_conns[0].recv()
+
+    def reset(self, fields):
+        for conn in self.parent_conns:
+            conn.send(("reset", None))
+        return self._observations([conn.recv() for conn in self.parent_conns], fields)
+
+    @staticmethod
+    def _observations(rows, fields):
+        return {key: [row[key] for row in rows] for key in fields}
+
+    def step(self, active, actions, fields):
+        for idx, action in zip(active, actions.cpu().numpy()):
+            self.parent_conns[idx].send(("step", action))
+        rows = [self.parent_conns[idx].recv() for idx in active]
+        return EnvStep(
+            self._observations(rows, fields),
+            [row["reward"] for row in rows],
+            [row["terminated"] for row in rows],
+            [row["info"] for row in rows],
+        )
+
+    def render(self):
+        self.parent_conns[0].send(("render", None))
+
+    def save_replay(self):
+        self.parent_conns[0].send(("save_replay", None))
+
+    def close(self):
+        for conn in self.parent_conns:
+            conn.send(("close", None))
+
+    def get_stats(self):
+        for conn in self.parent_conns:
+            conn.send(("get_stats", None))
+        return [conn.recv() for conn in self.parent_conns]
+
+
+def env_worker(remote, env_fn):
+    # Make environment
+    env = env_fn.x()
+    while True:
+        cmd, data = remote.recv()
+        if cmd == "step":
+            actions = data
+            # Take a step in the environment
+            _, reward, terminated, truncated, env_info = env.step(actions)
+            terminated = terminated or truncated
+            # Return the observations, avail_actions and state to make the next action
+            state = env.get_state()
+            avail_actions = env.get_avail_actions()
+            obs = env.get_obs()
+            step_payload = {
+                # Data for the next timestep needed to pick an action
+                "state": state,
+                "avail_actions": avail_actions,
+                "obs": obs,
+                # Rest of the data for the current timestep
+                "reward": reward,
+                "terminated": terminated,
+                "info": env_info,
+            }
+            if hasattr(env, "get_lbf_ground_truth_state"):
+                lbf_data = env.get_lbf_ground_truth_state()
+                if lbf_data is not None:
+                    step_payload.update(lbf_data)
+            if hasattr(env, 'get_reward_oracle_context'):
+                context = env.get_reward_oracle_context()
+                if context is not None: step_payload['reward_oracle_context'] = context
+            remote.send(step_payload)
+        elif cmd == "reset":
+            env.reset()
+            reset_payload = {
+                "state": env.get_state(),
+                "avail_actions": env.get_avail_actions(),
+                "obs": env.get_obs(),
+            }
+            if hasattr(env, "get_lbf_ground_truth_state"):
+                lbf_data = env.get_lbf_ground_truth_state()
+                if lbf_data is not None:
+                    reset_payload.update(lbf_data)
+            if hasattr(env, 'get_reward_oracle_context'):
+                context = env.get_reward_oracle_context()
+                if context is not None: reset_payload['reward_oracle_context'] = context
+            remote.send(reset_payload)
+        elif cmd == "close":
+            env.close()
+            remote.close()
+            break
+        elif cmd == "get_env_info":
+            remote.send(env.get_env_info())
+        elif cmd == "get_stats":
+            remote.send(env.get_stats())
+        elif cmd == "render":
+            env.render()
+        elif cmd == "save_replay":
+            env.save_replay()
+        else:
+            raise NotImplementedError
+
+
+class CloudpickleWrapper:
+    """
+    Uses cloudpickle to serialize contents (otherwise multiprocessing tries to use pickle)
+    """
+
+    def __init__(self, x):
+        self.x = x
+
+    def __getstate__(self):
+        import cloudpickle
+
+        return cloudpickle.dumps(self.x)
+
+    def __setstate__(self, ob):
+        import pickle
+
+        self.x = pickle.loads(ob)
