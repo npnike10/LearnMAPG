@@ -39,3 +39,22 @@
 - When I already have an interactive allocation, give me a short command to run inside it. Submit scheduler jobs only when I ask.
 - Keep one-off launchers outside the repo unless I ask to retain them.
 - Preserve the project's W&B naming and grouping conventions. Seed replicates of the same experimental condition should share a group. Use the individual run display name for seed or replicate labels. When changing a launcher or logger, verify that replicate-specific fields do not split the group.
+
+## Speeding up environments
+
+- Establish the reference simulator, version, execution mode and MARL implementation before optimizing.
+- Trace the actual training, evaluation and checkpoint paths. Verify effective behavior even when configuration names suggest otherwise.
+- Prefer shared implementations over duplicated logic. Minimize behavioral changes, even when that requires a small, reviewed core refactor.
+- Keep optimizations algorithm-independent. Respect configured rollout sizes, update frequency, exploration schedules and evaluation budgets.
+- Preserve simulator dynamics, observation and state construction, action semantics, masks, reward aggregation and environment statistics.
+- Check random streams, reset distributions, recurrent states, action sampling and greedy versus stochastic evaluation.
+- Verify early termination, truncation, final observations, padding, bootstrap targets and environment-step accounting.
+- For batching or parallelization, test cross-world effects, completed environments, correlated resets and unintended changes in sampling.
+- Distinguish native simulator behavior from changes introduced by our implementation. Discuss intentional differences and their experimental consequences before adopting them.
+- Compare against independent simulator calls and original MARL execution on identical inputs. Check intermediate quantities through learner updates.
+- Include adversarial cases and negative controls that demonstrate the tests catch plausible implementation errors.
+- Require reproducible correctness evidence before relying on accelerated experiments. Similar learning curves alone are insufficient.
+- Benchmark matched workloads. Report simulation throughput, end-to-end speed and resource consumption separately.
+- Document supported configurations, limitations and numerical discrepancies. Keep the original execution path available for comparison.
+
+This guidance applies across VMAS, Overcooked, SMAC, LBF, RWARE and future environment optimizations.
