@@ -38,6 +38,7 @@ def check_rollout(env, batch, joint_actions, aggregation, logger):
     selected = active.clone()
     final_infos = []
     lengths = torch.zeros(size, dtype=torch.long)
+    returns = torch.zeros(size, 1 if aggregation else env.n_agents, dtype=torch.float64)
 
     for t in range(horizon + 1):
         for i, value in enumerate(obs):
@@ -64,6 +65,8 @@ def check_rollout(env, batch, joint_actions, aggregation, logger):
             reward = reward.sum(1, keepdim=True)
         elif aggregation == "mean":
             reward = reward.mean(1, keepdim=True)
+        # The runner accumulates returns before converting replay rewards to float32.
+        returns[active] += reward[active]
         expected["reward"][active, t] = reward[active].float()
         expected["terminated"][done, t] = 1
         for i in done.nonzero().flatten():
@@ -84,14 +87,16 @@ def check_rollout(env, batch, joint_actions, aggregation, logger):
             (steps, sum(row[key] for row in final_infos) / size)
         ]
     assert logger.stats["ep_length_mean"] == [(steps, steps / size)]
-    returns = expected["reward"].double().sum((1, 2))
+    totals = returns.numpy().sum(axis=1)
     prefix = "" if aggregation else "total_"
-    assert logger.stats[prefix + "return_mean"][0][1] == pytest.approx(returns.mean().item(), abs=1e-6)
+    assert logger.stats[prefix + "return_mean"] == [(steps, np.mean(totals))]
+    assert logger.stats[prefix + "return_std"] == [(steps, np.std(totals))]
     return lengths
 
 
 @pytest.mark.parametrize("scenario,size,limit,aggregation,options", [
     ("simple_spread", 1, 4, "sum", {"n_agents": 2}),
+    ("simple_spread", 20, 40, "sum", {}),
     ("simple_adversary", 2, 4, None, {}),
     ("simple_speaker_listener", 10, 5, "mean", {"max_steps": 3}),
     ("navigation", 2, 5, "mean", {"shared_rew": False, "collisions": True}),
