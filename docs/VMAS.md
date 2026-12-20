@@ -184,8 +184,9 @@ MAPPO, MAA2C and DRMAPPO use the `soft_policies` selector, which samples
 categorical actions even with `test_greedy=True`. Evaluation never advances
 `t_env`. It does consume simulator and action draws. Keep the same evaluation
 schedule across methods. The VMAS presets leave `test_initial=False`.
-With initial evaluation enabled, the shared training log timer can report
-the first test batch early and mix later scores across policy versions.
+With `test_initial=True`, both runners log a complete evaluation of the
+untrained policy at step zero. Each subsequent score uses only episodes
+from the policy evaluated at that step.
 
 Training and checkpoint evaluation both count `test_nepisode` in episodes.
 For an exact budget, use a multiple of `batch_size_run`. EPyMARL rounds down

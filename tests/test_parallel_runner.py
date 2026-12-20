@@ -12,6 +12,7 @@ import yaml
 from components.action_selectors import SoftPoliciesSelector
 from components.transforms import OneHot
 from run import evaluate_sequential, run_sequential
+from runners import REGISTRY as runner_registry
 from runners.parallel_runner import ParallelRunner
 from utils.logging import Logger
 
@@ -141,6 +142,33 @@ def test_sampled_evaluation_and_checkpoint(algorithm, backend, monkeypatch, tmp_
     assert logger.stats["test_ep_length_mean"] == [(6, 3)]
     assert len(logger.stats["test_return_mean"]) == 1
     assert not logger.stats["pg_loss"]
+
+
+@pytest.mark.parametrize("runner_name,size", [("episode", 1), ("parallel", 2)])
+def test_initial_and_periodic_evaluations_log_complete_batches(runner_name, size, monkeypatch):
+    args = config("maa2c", "StageGateMMDP-v0", size=size, limit=2, n_agents=2)
+    args.runner = runner_name
+    args.save_model = False
+    args.test_initial = True
+    args.test_nepisode = 4
+    # Every episode lasts exactly two steps. Evaluate before and after each update.
+    args.test_interval = args.t_max = 2 * size
+    runner = runner_registry[runner_name]
+    log = runner._log
+    calls = []
+
+    def record(self, returns, stats, prefix):
+        calls.append((prefix, self.t_env, len(returns), stats["n_episodes"]))
+        return log(self, returns, stats, prefix)
+
+    monkeypatch.setattr(runner, "_log", record)
+    run_sequential(args, Logger(logging.getLogger(__name__)))
+    assert calls == [
+        ("test_", 0, 4, 4),
+        ("", 2 * size, size, size),
+        ("test_", 2 * size, 4, 4),
+        ("test_", 4 * size, 4, 4),
+    ]
 
 
 @pytest.mark.parametrize("batch_size", [1, 10, 20])
