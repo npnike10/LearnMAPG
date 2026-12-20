@@ -15,11 +15,20 @@ See our blog post here: https://agents.inf.ed.ac.uk/blog/epymarl/
 
 # Major Updates
 
-## December 2026: Handling of episode terminations and truncations
-We fixed how the end of an episode is handled during training ([#101](https://github.com/uoe-agents/epymarl/pull/101)). These fixes can change results, so runs before and after this update are not directly comparable. Many thanks to Nikunj Gupta ([@Nikunj-Gupta](https://github.com/Nikunj-Gupta)) for raising this topic ([#95](https://github.com/uoe-agents/epymarl/issues/95)) and contributing a fix ([#93](https://github.com/uoe-agents/epymarl/pull/93))!
-- **Time-limit truncations are no longer treated as terminations.** Previously, the value-based algorithms (IQL, VDN, QMIX, QTRAN) and MADDPG stopped bootstrapping from the value of the next state when an episode hit its time limit, as if the episode had ended in a terminal state. Now only real terminations stop the bootstrap. The actor-critic algorithms (IA2C, MAA2C, IPPO, MAPPO, COMA) already bootstrapped at time limits with `add_value_last_step=True` (the default), so for them this is unchanged. PAC does not bootstrap beyond the end of a batch, so it is not affected either. This affects all environments that signal time limits as truncations: PettingZoo (incl. MPE), VMAS, matrix games and SMAClite, as well as LBF and RWARE when `env_args.time_limit` is below the environment's own step limit (LBF and RWARE report reaching their own step limit as a termination). For SMAC and SMACv2, time limits remain terminal unless `continuing_episode=True`.
-- **Option to treat time limits as terminal.** Set `truncation_as_termination=True` to store every episode end, including time-limit truncations, as a termination, so that algorithms do not bootstrap at the time limit. This is off by default. For the value-based algorithms and MADDPG, it restores the time-limit handling from before this update, e.g. to reproduce earlier results. The actor-critic algorithms already bootstrapped at time limits, so they match their previous behaviour with the default `truncation_as_termination=False`, and setting it to `True` would change them.
-- **Bootstrapping at the last timestep of a batch.** With `add_value_last_step=True` (the default), the actor-critic algorithms (IA2C, MAA2C, IPPO, MAPPO, COMA) bootstrap from the value of the state after the last timestep of a batch. This already existed before this update, and episodes that ended before the last timestep were already excluded from this bootstrap. The bootstrap now also follows the distinction between terminations and truncations: episodes that terminate exactly at the last timestep are no longer bootstrapped, while truncated episodes still are.
+## December 2026 — Episode endings and critic targets
+
+Training keeps the last reward of each episode. By default a true terminal
+state has no future value, while a collection cutoff allows a value estimate
+from the final observation. The shared n-step critics apply this rule to each
+episode, including shorter episodes in a padded batch.
+
+This fork builds on EPyMARL [#93](https://github.com/uoe-agents/epymarl/pull/93)
+and [#101](https://github.com/uoe-agents/epymarl/pull/101). Thanks to
+[Nikunj Gupta](https://github.com/Nikunj-Gupta) for raising
+[the issue](https://github.com/uoe-agents/epymarl/issues/95) and contributing
+the first fix. **Retune affected baselines for fresh comparisons and keep
+historical results separate.** See [episode boundaries](docs/EPISODE_BOUNDARIES.md)
+for the two settings, environment behavior and full upstream change list.
 
 ## July 2024
 

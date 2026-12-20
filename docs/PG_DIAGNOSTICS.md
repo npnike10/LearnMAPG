@@ -56,14 +56,16 @@ a collection cutoff, not task failure, as declared in its adapter and config.
 
 Diagnostics support discounted tasks without a fixed task horizon. Episodes
 may end at genuine terminal states or at a collection cutoff/episode limit.
-Only genuine terminal transitions are marked terminal; collection cutoffs stop
-sampling without making the final state terminal. The exact reference evaluates
-the full discounted task, independently of the collection limit.
+By default the final observation at a collection cutoff supplies a bootstrap
+value. The diagnostic sampler follows training's `truncation_as_termination`
+setting and the sampled advantages share training's n-step targets and reward
+transforms. The exact reference always evaluates the full discounted task,
+independently of the collection limit. Treating cutoffs as terminal can
+therefore introduce bias relative to that reference.
 
 Occupancies, advantages, and expectation weights are detached during the exact
-NN score-function calculation. The sampled versions share frozen algorithm
-advantages, including current n-step targets, reward transforms and inherited
-boundary limitations:
+NN score-function calculation. The two sampled estimates use the same frozen
+advantages.
 
 - **actual:** exactly the entropy-free training actor surrogate, expressed as
   ascent. It divides by `n_agents * number_of_valid_transitions`, has no outer

@@ -13,8 +13,7 @@ python src/main.py --config=mappo_vmas --env-config=gymma with \
 ```
 
 To compare with one worker per world, override `parallel_backend=subprocess`.
-The generic algorithm configs and the episode runner are unchanged. Native
-execution uses `runner=parallel` and `parallel_backend=vmas` to create one
+Native execution uses `runner=parallel` and `parallel_backend=vmas` to create one
 unwrapped VMAS environment with `num_envs=batch_size_run`.
 
 All three presets collect, store and train on 10 episodes per learner call.
@@ -111,17 +110,16 @@ both paths. Recheck the simulator tests before changing versions.
   the state. Common rewards use the Gymma sum or mean over agent rewards,
   including repeated shared rewards. Individual rewards retain agent order.
 * The simulator runs on CPU. The batch goes to EPyMARL's configured device.
-  CUDA policy execution and rendering were not verified. Continuous or
-  multidiscrete actions, simulator gradients, pretrained wrappers, neural
-  reward contexts and simulator wrapper overrides are unsupported. Gymma
-  replay saving is a no-op on both paths.
-* Pass scenario options through `env_args`. Use `env_args.time_limit` for the
-  Gymma horizon. VMAS's own `max_steps` can end a rollout earlier. The runner
-  preserves the tuned legacy boundary convention. As in Gymma VMAS, both
-  termination and truncation end an episode and enter replay as terminal
-  because VMAS supplies no top-level `episode_limit` flag. The legacy n-step
-  learners can still bootstrap after terminal transitions. No target
-  correction is included here.
+  Gymma supports RGB frames with `render_mode="rgb_array"`. The native
+  backend renders the first world in human mode. Native execution excludes
+  continuous and multidiscrete actions, simulator gradients, pretrained
+  wrappers, neural reward contexts and simulator wrapper overrides.
+  Gymma replay saving is a no-op on both paths.
+* Pass scenario options through `env_args`. Both backends keep the last
+  transition and observation. By default, `env_args.time_limit` and VMAS's
+  `max_steps` truncate collection and allow a bootstrap from that observation.
+  A scenario termination ends future value even if it coincides with a limit.
+  See [episode boundaries](EPISODE_BOUNDARIES.md) before comparing older runs.
 
 ## Reproducing a native rollout
 

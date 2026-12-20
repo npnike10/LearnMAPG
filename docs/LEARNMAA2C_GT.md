@@ -63,45 +63,31 @@ Both `sum` and `mean` team-reward scalarisation work when the oracle matches.
 reward mean can change preferences when episode length depends on actions.
 `standardise_returns` is a separate critic option, disabled by default.
 
-A true terminal has zero potential. A time-limit truncation retains its
-successor potential: occupancy describes the underlying discounted MDP, with
-the time limit treated as a collection cutoff. StageGate returns its internal
-`truncated` flag as `info["episode_limit"]` for the vanilla EPyMARL runners.
-Goal termination wins even when the goal is reached exactly at the time limit.
+A true terminal has zero potential. A collection cutoff retains the successor
+potential. StageGate reports a goal as terminal even when it occurs exactly
+at the limit. Reaching the limit alone truncates the episode.
 
-## Fair comparison and inherited limitations
+## Critic targets and fair comparisons
 
-The StageGate configs `maa2c_stage_gate_mmdp`, `drmaa2c_gt_stage_gate_mmdp`, and
-`learnmaa2c_gt_stage_gate_mmdp` all use feedforward actors (`use_rnn=False`),
-raw rewards (`standardise_rewards=False`), no return standardization, and
-`add_value_last_step=True`. Their optimizer settings, batch sizes, critic
-architecture, entropy coefficient, and n-step horizon match.
+Learn, DR and vanilla MAA2C share the [episode boundary rules](EPISODE_BOUNDARIES.md)
+and n-step critic targets. An action needs both its current and successor
+observations. The final observation can supply a value estimate at a cutoff.
+It never counts as an extra action for reward lookup or training.
 
-Learn inherits `ActorCriticLearner.train_critic_sequential` and `nstep_returns`
-without an override, and uses DR's exact training mask and actor-loss policy
-handling. The shared runners retain their behavior from before Learn was added.
-The analytical policy query still masks and renormalizes available actions.
+For deterministic dynamics the shaping terms telescope along each trajectory.
+For stochastic dynamics the identity holds in expectation. The model already
+assigns zero potential to terminal successors. Masking the expectation by the
+sampled ending or renormalizing the transient probabilities would change it.
+At a cutoff, the remaining potential cancels with a consistent shaped value
+estimate `V_shaped = V_true - Phi`. This assumes the default bootstrap settings
+and an accurate critic.
 
-This deliberately retains vanilla boundary errors for baseline parity:
-
-- At the global batch end, the return helper bootstraps even from a true
-  terminal state; the critic does not enforce a zero terminal prediction.
-- A truncation before the global batch end can lose or misweight its successor
-  bootstrap. The legacy mask can also count its final observation as a training
-  row. PBRS lookup requires a filled successor and zero-fills such fictitious
-  rows, but does not correct the shared training mask.
-- A pure truncation at the global batch end does retain its value bootstrap.
-  Standard StageGate time-limit truncations all occur at that common horizon.
-
-For deterministic dynamics, these rewards equal sampled-transition PBRS and
-telescope on each actual trajectory. For stochastic dynamics, the corresponding
-identity holds in expectation. The shaping term is not masked by the sampled
-termination flag: terminal probability is already represented by the model's
-omitted terminal column, and transient transition rows are not renormalized.
-The remaining truncation potential cancels in expectation with a consistent shaped bootstrap
-`V_shaped = V_true - Phi`; exact cancellation is not guaranteed where the
-inherited return helper mishandles a boundary. The algorithm comparison accepts
-these limitations rather than giving Learn a different critic implementation.
+The StageGate presets for these three methods use feedforward actors,
+batches of 10, raw rewards and unstandardized returns. Their learning rates,
+hidden dimensions, entropy coefficients and target update schedules vary.
+Vanilla uses `q_nstep=10` and DR and Learn use `q_nstep=5`. For a reward-only
+comparison, match the effective learner settings to the tuned vanilla baseline
+and evaluate on the original team reward.
 
 ## Settings and diagnostics
 

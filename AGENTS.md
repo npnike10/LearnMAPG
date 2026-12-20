@@ -21,8 +21,9 @@
 
 ## Episode boundaries in baseline comparisons
 
-- For comparisons against the existing set of roughly six to seven tuned baselines, preserve the return-target behavior used during tuning. The legacy n-step actor–critic code can bootstrap after a true terminal transition. Check the learner involved: baseline algorithms use different target implementations.
-- Keep corrected boundary handling as an explicit experimental option. Record which setting each result used, and flag a mismatch before treating runs as directly comparable. A project-wide correction would require revisiting the affected baselines' tuning and results. Discuss that cost with me before changing the comparison protocol.
+- For fresh tuning and comparisons use the [episode boundary defaults](docs/EPISODE_BOUNDARIES.md). Keep the last reward, stop bootstrapping at true terminations and retain the successor value at collection cutoffs. Respect the simulator's own ending flags.
+- Record the Git revision, `truncation_as_termination` (default `False`) and, for the shared n-step learners, `add_value_last_step` (default `True`). Match these settings and the environment horizon across methods. Flag any mismatch before comparing runs.
+- Retune affected baselines under the new rules. Keep older results separate. To reproduce a historical run use its original revision and settings. Neither switch restores every legacy target calculation.
 
 ## Git
 
