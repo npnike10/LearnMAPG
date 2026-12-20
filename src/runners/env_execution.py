@@ -11,7 +11,8 @@ from envs import register_smac, register_smacv2
 class EnvStep(NamedTuple):
     observations: dict
     rewards: list
-    done: list
+    terminated: list
+    truncated: list
     infos: list
 
 
@@ -70,6 +71,7 @@ class SubprocessBackend:
             self._observations(rows, fields),
             [row["reward"] for row in rows],
             [row["terminated"] for row in rows],
+            [row["truncated"] for row in rows],
             [row["info"] for row in rows],
         )
 
@@ -98,7 +100,6 @@ def env_worker(remote, env_fn):
             actions = data
             # Take a step in the environment
             _, reward, terminated, truncated, env_info = env.step(actions)
-            terminated = terminated or truncated
             # Return the observations, avail_actions and state to make the next action
             state = env.get_state()
             avail_actions = env.get_avail_actions()
@@ -111,6 +112,7 @@ def env_worker(remote, env_fn):
                 # Rest of the data for the current timestep
                 "reward": reward,
                 "terminated": terminated,
+                "truncated": truncated,
                 "info": env_info,
             }
             if hasattr(env, "get_lbf_ground_truth_state"):

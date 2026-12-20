@@ -140,8 +140,10 @@ class VMASBackend:
             obs, rewards, terminated, truncated, infos = self.env.step(list(joint.split(1, dim=1)))
 
         self.elapsed += 1
-        # Match outer Gymma TimeLimit: VMAS info has no episode_limit key.
-        done = (terminated | truncated | (self.elapsed >= self.limit))[rows].tolist()
+        # Gymma's outer TimeLimit adds a cutoff without erasing a simultaneous goal.
+        terminated = terminated[rows]
+        truncated = truncated[rows] | (self.elapsed >= self.limit)
+        done = (terminated | truncated).tolist()
         if self.aggregate:
             # Gymnasium converts agent rewards to Python floats before summation.
             reward = self.aggregate([r.double() for r in rewards])
@@ -155,7 +157,8 @@ class VMASBackend:
                 if done[pos]:
                     final_infos[pos] = {key: value[idx].numpy() for key, value in metrics.items()}
         return EnvStep(
-            self._observations(obs, rows), reward[rows].tolist(), done, final_infos,
+            self._observations(obs, rows), reward[rows].tolist(),
+            terminated.tolist(), truncated.tolist(), final_infos,
         )
 
     def render(self):

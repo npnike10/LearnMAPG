@@ -131,15 +131,16 @@ class ParallelRunner:
 
             continuing = []
             positions = []
-            rows = zip(active, step.rewards, step.done, step.infos, strict=True)
-            for pos, (idx, reward, done, info) in enumerate(rows):
+            rows = zip(active, step.rewards, step.terminated, step.truncated, step.infos, strict=True)
+            for pos, (idx, reward, terminated, truncated, info) in enumerate(rows):
+                episode_done = terminated or truncated
                 post_transition_data["reward"].append((reward,))
                 post_transition_data["terminated"].append(
-                    (done and not info.get("episode_limit", False),)
+                    (episode_done if self.args.truncation_as_termination else terminated,)
                 )
                 episode_returns[idx] += reward
                 episode_lengths[idx] += 1
-                if done:
+                if episode_done:
                     final_env_infos.append(info)
                 else:
                     positions.append(pos)

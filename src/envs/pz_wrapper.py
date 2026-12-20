@@ -1,5 +1,6 @@
 from pathlib import Path
 import importlib
+import re
 
 import gymnasium as gym
 from gymnasium.spaces import Tuple
@@ -38,37 +39,40 @@ class PettingZooWrapper(gym.Env):
         return self._env.render(mode)
 
     def step(self, actions):
+        # Index the step results by the agents that acted in this step. On the
+        # final step of an episode, PettingZoo has already removed all agents
+        # from `self._env.agents`, but the returned dicts still hold their final
+        # observations, rewards, terminations and truncations.
+        agents = list(self._env.agents)
         dict_actions = {}
-        for agent, action in zip(self._env.agents, actions):
+        for agent, action in zip(agents, actions):
             dict_actions[agent] = action
 
         observations, rewards, dones, truncated, infos = self._env.step(dict_actions)
 
-        obs = tuple([observations[k] for k in self._env.agents])
-        rewards = [rewards[k] for k in self._env.agents]
-        done = all([dones[k] for k in self._env.agents])
-        truncated = all([truncated[k] for k in self._env.agents])
+        obs = tuple([observations[k] for k in agents])
+        rewards = [rewards[k] for k in agents]
+        done = all([dones[k] for k in agents])
+        truncated = all([truncated[k] for k in agents])
         info = {
-            f"{k}_{key}": value
-            for k in self._env.agents
-            for key, value in infos[k].items()
+            f"{k}_{key}": value for k in agents for key, value in infos[k].items()
         }
-        if done:
-            # empty obs and rewards for PZ environments on terminated episode
-            assert len(obs) == 0
-            assert len(rewards) == 0
-            obs = self.last_obs
-            rewards = [0] * len(obs)
-        else:
-            self.last_obs = obs
+        self.last_obs = obs
         return obs, rewards, done, truncated, info
 
     def close(self):
         return self._env.close()
 
 
-# import all files within the pettingzoo library that match "**/*_v?.py" underneath library of pettingzoo
-envs = Path(pettingzoo.__path__[0]).glob("**/*_v?.py")
+# Import all files within the pettingzoo library that look like environment
+# modules (`<name>_v<version>.py`). The version may have several digits, e.g.
+# `knights_archers_zombies_v11.py`, so a single-character glob (`*_v?.py`)
+# silently dropped these envs.
+envs = (
+    p
+    for p in Path(pettingzoo.__path__[0]).glob("*/*.py")
+    if re.search(r"_v\d+\.py$", p.name)
+)
 for e in envs:
     name = e.stem.replace("_", "-")
     lib = e.parent.stem
