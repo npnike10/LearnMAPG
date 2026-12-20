@@ -11,6 +11,38 @@ from learners.ppo_learner import PPOLearner
 from test_learnmaa2c_gt import arguments, Logger, replay_scheme
 
 
+@pytest.mark.parametrize("overrides,error", [
+    ({"key": "Foraging-micro-4x4-2p-1f-coop-v3"}, "native LBF"),
+    ({"key": "Foraging-unregistered-v3"}, "native LBF"),
+    ({"pretrained_wrapper": "custom"}, "native LBF"),
+    ({"players": 4}, "disagree"),
+    ({"field_size": (12, 12)}, "disagree"),
+    ({"normalize_reward": False}, "disagree"),
+    ({"penalty": 0.1}, "zero penalty"),
+    ({"min_player_level": [1, 0, 1]}, "positive-level"),
+    ({"min_food_level": -1}, "positive food"),
+])
+def test_reject_incompatible_lbf_settings(overrides, error):
+    args = arguments(n=3, n_actions=6, env_args={"key": "Foraging-10x10-3p-3f-v3", **overrides},
+                     lbf_field_shape=(10, 10), lbf_reward_penalty=0., lbf_normalize_reward=True)
+    with pytest.raises(ValueError, match=error):
+        MarginalMAPPOGTLearner._lbf_settings(args)
+
+
+@pytest.mark.parametrize("overrides,error", [
+    ({"n_actions": 5}, "action space"),
+    ({"lbf_reward_penalty": 0.1}, "zero penalty"),
+    ({"reward_scalarisation": "mean"}, "summed team"),
+    ({"use_lbf_ground_truth_reward": False}, "ground-truth LBF state"),
+])
+def test_reject_incompatible_lbf_rollout(overrides, error):
+    args = arguments(n=3, n_actions=6, env_args={"key": "Foraging-10x10-3p-3f-v3"},
+                     lbf_field_shape=(10, 10), lbf_reward_penalty=0., lbf_normalize_reward=True)
+    vars(args).update(overrides)
+    with pytest.raises(ValueError, match=error):
+        MarginalMAPPOGTLearner._lbf_settings(args)
+
+
 @pytest.mark.parametrize("task,side,positions,levels", [
     ("Foraging-2s-9x9-3p-2f-coop-v3", 9, [(4, 3), (4, 5), (3, 4)], [1, 1, 1]),
     ("Foraging-20x20-3p-5f-v3", 20, [(4, 3), (4, 5), (8, 7)], [1, 1, 2]),

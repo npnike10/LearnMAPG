@@ -1,4 +1,4 @@
-"""Native reset replays for shared LBF cells and both twelve-robot warehouse ties."""
+"""Native LBF and warehouse replay checks for the rewards supplied to PPO."""
 from copy import deepcopy
 from itertools import product
 import json
@@ -28,9 +28,13 @@ def test_native_rewards_reach_critic(case, difference, monkeypatch):
     warehouse = key.startswith("rware:")
     n = len(case["actions"][0])
     a = 5 if warehouse else 6
-    env = GymmaWrapper(key=key, time_limit=500 if warehouse else 50, seed=case["seed"],
+    env_args = {"key": key, **case.get("overrides", {})}
+    # The additional DRMAA2C oracle supports normalized LBF only. Both PPO
+    # variants read LBF state directly, including for unnormalized rewards.
+    use_context = warehouse or (difference and env_args.get("normalize_reward", True))
+    env = GymmaWrapper(**env_args, time_limit=500 if warehouse else 50, seed=case["seed"],
                        pretrained_wrapper=None, common_reward=True, reward_scalarisation="sum",
-                       neural_reward_context=warehouse or difference)
+                       neural_reward_context=use_context)
     env.reset(seed=case["seed"])
     for count, active in case["prefix"]:
         joint = np.zeros(n, dtype=int)
@@ -76,14 +80,16 @@ def test_native_rewards_reach_critic(case, difference, monkeypatch):
     scheme = replay_scheme(n)
     scheme.update(avail_actions=dict(vshape=a, group="agents"), behavior_probs=dict(vshape=a, group="agents"))
     context = {} if warehouse else env.get_lbf_ground_truth_state()
-    if warehouse or difference:
+    if use_context:
         context["reward_oracle_context"] = env.get_reward_oracle_context()
     for k, v in context.items():
         scheme[k] = dict(vshape=v.shape, dtype=torch.as_tensor(v).dtype)
-    args = arguments(n=n, n_actions=a, env_args={"key": key}, epochs=4, eps_clip=.05,
+    info = env.get_env_info()
+    args = arguments(n=n, n_actions=a, env_args=env_args, epochs=4, eps_clip=.05,
                      ground_truth_reward_oracle="rware" if warehouse else "lbf",
-                     standardise_rewards=not warehouse, save_model=False, lbf_field_shape=(35, 35),
-                     lbf_reward_penalty=0., lbf_normalize_reward=True, reward_oracle_spec=env.neural_reward_spec)
+                     standardise_rewards=not warehouse, save_model=False, lbf_field_shape=info.get("lbf_field_shape"),
+                     lbf_reward_penalty=info.get("lbf_penalty"), lbf_normalize_reward=info.get("lbf_normalize_reward"),
+                     reward_oracle_spec=env.neural_reward_spec)
     groups = {"agents": n}
     batch = EpisodeBatch(scheme, groups, len(acts), 2)
     batch["filled"].fill_(1)
@@ -98,6 +104,7 @@ def test_native_rewards_reach_critic(case, difference, monkeypatch):
     cls = MarginalRwarePPO if warehouse else MarginalMAPPOGTLearner
     if difference:
         cls = DRMAPPOGTLearner
+    if difference and use_context:
         # Check the same counterfactuals against the simulator for DRMAA2C-GT.
         ac = DRMAA2CGTLearner(mac, scheme, Logger(), args)
         table = ac._counterfactual_rewards(batch, batch["actions"][:, :-1], build_masks(batch)[0])
@@ -106,6 +113,10 @@ def test_native_rewards_reach_critic(case, difference, monkeypatch):
         torch.testing.assert_close((taken - baseline)[:, 0], torch.tensor(expected).float(),
                                    atol=1e-6, rtol=1e-6)
     learner = cls(mac, scheme, Logger(), args)
+    if cls is MarginalMAPPOGTLearner:
+        # Force small, uneven chunks even for foods with only two loaders.
+        torch.testing.assert_close(learner._compute_agent_rewards(batch)[:, 0], torch.tensor(expected).float())
+        learner._max_food_patterns = 3
     original = PPOLearner.train_critic_sequential
     epochs = []
 

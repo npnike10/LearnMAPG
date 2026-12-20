@@ -43,35 +43,58 @@ class CollectedMAPPOLearner(_GroundTruthMAPPOLearner):
 
 
 class MarginalMAPPOGTLearner(_GroundTruthMAPPOLearner):
-    tasks = {
-        "Foraging-2s-9x9-3p-2f-coop-v3": 3,
-        "Foraging-4s-11x11-3p-2f-coop-v3": 3,
-        "Foraging-7s-20x20-5p-3f-coop-v3": 5,
-        "Foraging-20x20-3p-5f-v3": 3,
-        "Foraging-20x20-5p-5f-v3": 5,
-        "Foraging-2s-11x11-3p-2f-coop-v3": 3,
-        "Foraging-8s-25x25-8p-5f-v3": 8,
-        "Foraging-9s-35x35-16p-10f-v3": 16,
-        "Foraging-7s-30x30-7p-4f-v3": 7,
-        "Foraging-7s-20x20-5p-3f-v3": 5,
-    }
+    """Exact conditional team rewards for native, zero-penalty LBF."""
+
     center_rewards = True
+    # Bound enumeration work per batch, independently of the task ID.
+    _max_joint_patterns = 256
+    _max_food_patterns = 65536
 
     def __init__(self, mac, scheme, logger, args):
-        task = args.env_args["key"].split(":")[-1]
-        self.requires_all_load = task in {
-            "Foraging-2s-9x9-3p-2f-coop-v3", "Foraging-4s-11x11-3p-2f-coop-v3",
-            "Foraging-2s-11x11-3p-2f-coop-v3",
-        }
-        if args.reward_scalarisation != "sum":
-            raise ValueError("LBF marginal MAPPO requires summed team rewards.")
-        if self.tasks.get(task) != args.n_agents or args.lbf_reward_penalty != 0:
-            raise ValueError(f"Unsupported LBF task or reward penalty: {task}")
+        settings = self._lbf_settings(args)
+        # Native LBF's default cooperative food level is the sum of the
+        # three weakest players. Explicit food levels can allow a subset.
+        self.requires_all_load = (
+            args.n_agents == 3 and settings["force_coop"] and settings["max_food_level"] is None
+        )
         super().__init__(mac, scheme, logger, args)
 
+    @staticmethod
+    def _lbf_settings(args):
+        from gymnasium.envs.registration import load_env_creator, registry
+        from lbforaging.foraging.environment import Action, ForagingEnv
+        from envs.lbforaging_custom import register_custom_lbforaging_envs
+
+        # The parallel runner builds environments in child processes. Resolve
+        # the same registration and overrides here without resetting a world.
+        register_custom_lbforaging_envs()
+        task = args.env_args.get("key", "").split(":")[-1]
+        spec = registry.get(task)
+        creator = spec.entry_point if spec else None
+        if isinstance(creator, str):
+            creator = load_env_creator(creator)
+        if (args.env != "gymma" or creator is not ForagingEnv or spec.additional_wrappers
+                or args.env_args.get("pretrained_wrapper")):
+            raise ValueError(f"Marginal MAPPO-GT requires native LBF without custom wrappers: {task}")
+        settings = {**spec.kwargs, **args.env_args}
+        if args.reward_scalarisation != "sum":
+            raise ValueError("LBF marginal MAPPO requires summed team rewards.")
+        if not getattr(args, "use_lbf_ground_truth_reward", True):
+            raise ValueError("LBF marginal MAPPO requires collection of ground-truth LBF state.")
+        if args.lbf_reward_penalty != 0 or settings.get("penalty", 0) != 0:
+            raise ValueError("LBF marginal MAPPO requires zero penalty for failed loads.")
+        if args.n_actions != len(Action) or Action.LOAD.value != ACTION_LOAD:
+            raise ValueError("LBF marginal MAPPO requires the native LBF action space.")
+        if args.n_agents < 2 or not torch.as_tensor(settings["min_player_level"]).gt(0).all():
+            raise ValueError("LBF marginal MAPPO requires at least two positive-level players.")
+        if not torch.as_tensor(settings["min_food_level"]).gt(0).all():
+            raise ValueError("LBF marginal MAPPO requires positive food levels.")
+        if (settings["players"] != args.n_agents or tuple(settings["field_size"]) != args.lbf_field_shape
+                or settings.get("normalize_reward", True) != args.lbf_normalize_reward):
+            raise ValueError(f"LBF registration and overrides disagree with the rollout environment: {task}")
+        return settings
+
     def _compute_agent_rewards(self, batch):
-        # Three-agent forced-cooperation foods need every player. On the
-        # other tasks a subset can collect while the focal agent moves or waits.
         actions = batch["actions"][:, :-1, :, 0]
         reward_if_all_load = calculate_exact_lbf_common_reward_batch(
             batch["lbf_field"][:, :-1], self.args.lbf_field_shape,
@@ -113,9 +136,8 @@ class MarginalMAPPOGTLearner(_GroundTruthMAPPOLearner):
         rewards[valid] = self._subset_rewards(team, loads, probs, actions[valid] == ACTION_LOAD, agents)
         return rewards
 
-
     def _subset_marginals(self, batch, actions, p_load, reward_if_all_load):
-        if self.n_agents != 16:
+        if (1 << self.n_agents) <= self._max_joint_patterns:
             return self._loader_subsets(batch, actions, p_load, reward_if_all_load)
         # Food spacing makes the team reward additive over foods. Multiple
         # players can share an adjacent cell, so gather by player identity.
@@ -138,9 +160,7 @@ class MarginalMAPPOGTLearner(_GroundTruthMAPPOLearner):
             if count == 0:
                 continue
             slots = torch.arange(count, device=actions.device)
-            loads = ((torch.arange(1 << count, device=actions.device)[:, None] >> slots) & 1).bool()
-            # Bound the number of patterns materialized at once for crowded foods.
-            for foods in (counts == count).nonzero().flatten().split(max(1, 65536 // len(loads))):
+            for foods, loads in self._food_batches(counts, slots):
                 states = state[foods]
                 agents = adjacent[foods].nonzero()[:, 1].reshape(-1, count)
                 food = fields[states, row[foods], col[foods]]
@@ -159,6 +179,19 @@ class MarginalMAPPOGTLearner(_GroundTruthMAPPOLearner):
                 summed.index_add_(0, states, conditional)
         result[valid] = summed
         return result
+
+    def _food_batches(self, counts, slots):
+        # Bound both dimensions. Shared cells can make even one food exceed
+        # the batch budget. Every pattern contributes exactly once.
+        count = len(slots)
+        foods = (counts == count).nonzero().flatten()
+        patterns = 1 << count
+        for start in range(0, patterns, self._max_food_patterns):
+            stop = min(patterns, start + self._max_food_patterns)
+            ids = torch.arange(start, stop, device=slots.device)
+            loads = ((ids[:, None] >> slots) & 1).bool()
+            for group in foods.split(self._max_food_patterns // len(loads)):
+                yield group, loads
 
     def _subset_rewards(self, team, loads, probs, executed_load, agents):
         weights = torch.where(loads, probs[:, None, :], 1 - probs[:, None, :])
