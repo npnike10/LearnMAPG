@@ -9,7 +9,7 @@ from .actor_critic_pac_learner import PACActorCriticLearner
 from .actor_critic_pac_dcg_learner import PACDCGLearner
 from .maddpg_learner import MADDPGLearner
 from .ppo_learner import PPOLearner
-from .mappo_gt_learner import DRMAPPOGTLearner
+from .mappo_gt_learner import CollectedMAPPOLearner, DRMAPPOGTLearner
 from .drmappo_learner import DRMAPPOLearner
 from .drmaa2c_gt_learner import DRMAA2CGTLearner
 from .learnmaa2c_gt_learner import LearnMAA2CGTLearner
@@ -26,6 +26,7 @@ REGISTRY["actor_critic_learner"] = ActorCriticLearner
 REGISTRY["maddpg_learner"] = MADDPGLearner
 REGISTRY["ppo_learner"] = PPOLearner
 REGISTRY["drmappo_gt"] = DRMAPPOGTLearner
+REGISTRY["collected_mappo_gt"] = CollectedMAPPOLearner
 REGISTRY["pac_learner"] = PACActorCriticLearner
 REGISTRY["pac_dcg_learner"] = PACDCGLearner
 REGISTRY["drmappo_learner"] = DRMAPPOLearner

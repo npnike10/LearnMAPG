@@ -125,6 +125,14 @@ def _run_sequential(args, logger, resources):
     if getattr(args, "parallel_backend", "subprocess") != "subprocess" and args.runner != "parallel":
         raise ValueError("A custom parallel_backend requires runner=parallel")
 
+    if args.learner == "collected_mappo_gt":
+        if getattr(args, "parallel_backend", None) != "vmas" or not args.common_reward:
+            raise ValueError("Collected MAPPO-GT requires native VMAS and a common reward")
+        if args.mac != "mappo_gt_mac" or args.agent_output_type != "pi_logits":
+            raise ValueError("Collected MAPPO-GT requires a recorded categorical policy")
+        if getattr(args, "gt_reward", None) not in {"marginal", "difference"}:
+            raise ValueError("Collected MAPPO-GT requires gt_reward=marginal or difference")
+
     # Init runner so we can get env info
     runner = r_REGISTRY[args.runner](args=args, logger=logger)
 
@@ -174,8 +182,10 @@ def _run_sequential(args, logger, resources):
         )
     if args.learner == "learnmaa2c_neural_gt_learner":
         scheme["warmup_transition"] = {"vshape": (1,), "dtype": th.uint8}
-    if args.learner == "drmappo_gt":
+    if args.learner in {"drmappo_gt", "collected_mappo_gt"}:
         scheme["behavior_probs"] = {"vshape": (args.n_actions,), "group": "agents"}
+    if args.learner == "collected_mappo_gt":
+        scheme["collected_gt_reward"] = {"vshape": (args.n_agents,)}
     if args.learner in {"drmappo_gt", "learnmaa2c_neural_gt_learner"} or (
         args.learner == "drmaa2c_gt_learner"
         and getattr(args, "ground_truth_reward_oracle", None) in {"rware", "lbf"}

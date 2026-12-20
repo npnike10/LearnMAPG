@@ -116,14 +116,19 @@ class ParallelRunner:
             self.batch.update(
                 {"actions": actions.unsqueeze(1)}, bs=selected, ts=self.t, mark_filled=False
             )
-            if active:
+            post_transition_data = {"reward": [], "terminated": []}
+            if active and not test_mode and "collected_gt_reward" in self.scheme:
+                step, post_transition_data["collected_gt_reward"] = self.backend.step_with_oracle(
+                    active, actions[positions], self.observation_fields,
+                    self.batch["behavior_probs"][active, self.t], self.args.gt_reward,
+                )
+            elif active:
                 step = self.backend.step(active, actions[positions], self.observation_fields)
             if test_mode and self.args.render and 0 in selected:
                 self.backend.render()
             if not active:
                 break
 
-            post_transition_data = {"reward": [], "terminated": []}
             continuing = []
             positions = []
             rows = zip(active, step.rewards, step.done, step.infos, strict=True)

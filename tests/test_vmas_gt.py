@@ -2,13 +2,21 @@
 
 from copy import deepcopy
 from itertools import product
+import logging
 
 import pytest
 import torch
 
 vmas = pytest.importorskip("vmas")
 
+from components.standarize_stream import RunningMeanStd
 from envs.gymma import reward_aggregation
+from learners.ppo_learner import PPOLearner
+from run import run_sequential
+from runners.parallel_runner import ParallelRunner
+from runners.vmas_backend import VMASBackend
+from test_parallel_runner import config
+from utils.logging import Logger
 from utils.reward_oracles.vmas import VMASRewardOracle
 from utils.reward_oracles.vmas_fork import tensor_fork
 
@@ -150,3 +158,138 @@ def test_reject_unsupported_scenarios_and_invalid_policies():
     for bad in (p * 0, p.roll(1, -1), p * float("nan"), 0.5 * (p + p.roll(-1, -1))):
         with pytest.raises(ValueError, match="Invalid masked"):
             oracle.rewards([0], actions, bad, "marginal")
+
+
+PRESETS = ("marginal_mappo_gt_vmas", "drmappo_gt_vmas")
+
+
+@pytest.mark.parametrize("preset", PRESETS)
+def test_oracle_reaches_every_critic_epoch_after_early_finish(preset, monkeypatch):
+    args = config(preset, "vmas-dropout", size=2, limit=2, n_agents=2)
+    args.save_model = False
+    reset = VMASBackend.reset
+    oracle_step = VMASBackend.step_with_oracle
+    critic_step = PPOLearner.train_critic_sequential
+    oracle_calls = []
+    critic_calls = []
+    expected = torch.zeros(2, 2, 2)
+    team = torch.zeros(2, 2, 1)
+
+    def start(self, fields):
+        reset(self, fields)
+        goal = self.env.world.landmarks[0]
+        # World zero finishes immediately, the other runs to the limit.
+        for agent in self.env.agents:
+            agent.state.pos[0] = goal.state.pos[0]
+            agent.state.pos[1] = goal.state.pos[1] + 0.5
+        obs = [self.env.scenario.observation(a) for a in self.env.agents]
+        return self._observations(obs, slice(None))
+
+    def collect(self, active, actions, fields, probabilities, method):
+        t = len(oracle_calls)
+        oracle_calls.append(active)
+        joint = torch.zeros(2, 2, dtype=torch.long)
+        joint[active] = actions
+        p = torch.zeros(2, 2, 9)
+        p[:, :, 0] = 1
+        p[active] = probabilities
+        actual, marginal, difference = native_expectations(self.env, joint, p, "sum")
+        team[active, t, 0] = actual[active].float()
+        reference = marginal if preset == "marginal_mappo_gt_vmas" else difference
+        expected[active, t] = reference[active].float()
+        return oracle_step(self, active, actions, fields, probabilities, method)
+
+    def critic(self, current, target, batch, rewards, mask):
+        # Check inputs before each real optimizer step, including reuse of
+        # the collection policy and the baseline's running team statistics.
+        torch.testing.assert_close(batch["reward"][:, :-1], team)
+        torch.testing.assert_close(batch["collected_gt_reward"][:, :-1], expected)
+        assert not batch["collected_gt_reward"][:, -1].any()
+        assert mask[:, :, 0].tolist() == [[1, 0], [1, 1]]
+        for t in range(2):
+            torch.testing.assert_close(self.old_mac.forward(batch, t), batch["behavior_probs"][:, t])
+        stats = RunningMeanStd(shape=(1,))
+        stats.update(team)
+        centered = expected - stats.mean if preset == "marginal_mappo_gt_vmas" else expected
+        torch.testing.assert_close(rewards, centered / stats.var.sqrt(), atol=2e-6, rtol=1e-6)
+        critic_calls.append(1)
+        return critic_step(self, current, target, batch, rewards, mask)
+
+    monkeypatch.setattr(VMASBackend, "reset", start)
+    monkeypatch.setattr(VMASBackend, "step_with_oracle", collect)
+    monkeypatch.setattr(PPOLearner, "train_critic_sequential", critic)
+    torch.manual_seed(42)
+    logger = Logger(logging.getLogger(__name__))
+    run_sequential(args, logger)
+    assert oracle_calls == [[0, 1], [1]]
+    assert len(critic_calls) == args.epochs == 4
+    assert len(logger.stats["test_return_mean"]) == 1
+    assert logger.stats["test_ep_length_mean"] == [(3, 1.5)]
+
+
+@pytest.mark.parametrize("preset", PRESETS)
+def test_native_gt_matches_vanilla_sampling_and_evaluates_team_only(preset, monkeypatch, tmp_path):
+    # Heterogeneous legal action counts and a goal randomized by the simulator.
+    args = config(preset, "vmas-simple_speaker_listener", size=2, limit=3)
+    vanilla = config("mappo_vmas", "vmas-simple_speaker_listener", size=2, limit=3)
+    for key in set(vars(vanilla)) - {"mac", "learner", "name"}:
+        assert getattr(args, key) == getattr(vanilla, key)
+    assert args.name == preset.removesuffix("_vmas")
+    args.local_results_path = str(tmp_path)
+    vanilla.save_model = False
+    rollout = ParallelRunner.run
+    records = []
+    train = {}
+    rng_states = []
+
+    def record(self, test_mode=False):
+        rng = torch.get_rng_state()
+        batch = rollout(self, test_mode)
+        data = batch.data.transition_data
+        if test_mode:
+            if "collected_gt_reward" in data:
+                assert not data["collected_gt_reward"].any()
+                assert not data["behavior_probs"].any()
+            records.append((data["reward"].sum((1, 2)), data["obs"][:, 0],
+                            [p.detach().clone() for p in self.mac.parameters()]))
+        elif "collected_gt_reward" not in data:
+            train.update(data)
+            rng_states.extend([rng, torch.get_rng_state()])
+        else:
+            for key in train:
+                assert torch.equal(data[key], train[key]), key
+            assert torch.equal(rng, rng_states[0])
+            assert torch.equal(torch.get_rng_state(), rng_states[1])
+            assert not data["behavior_probs"][~data["avail_actions"].bool()].any()
+            torch.testing.assert_close(data["behavior_probs"].sum(-1),
+                                       torch.ones_like(data["actions"][..., 0]).float())
+        return batch
+
+    monkeypatch.setattr(ParallelRunner, "run", record)
+    for configuration in (vanilla, args):
+        records.clear()
+        torch.manual_seed(42)
+        logger = Logger(logging.getLogger(__name__))
+        run_sequential(configuration, logger)
+        assert len(records) == 2
+        score = torch.cat([r[0] for r in records]).mean().item()
+        assert logger.stats["test_return_mean"][0][1] == pytest.approx(score)
+        assert len(logger.stats["pg_loss"]) == 1
+        if configuration is vanilla:
+            next_observations = [r[1] for r in records]
+        else:
+            for expected, (_, actual, _) in zip(next_observations, records, strict=True):
+                assert torch.equal(actual, expected)
+
+    saved = records[0][2]
+    records.clear()
+    args.checkpoint_path = str(tmp_path / "models/test")
+    args.evaluate = True
+    monkeypatch.setattr(VMASBackend, "step_with_oracle", lambda *a: pytest.fail("oracle in evaluation"))
+    logger = Logger(logging.getLogger(__name__))
+    run_sequential(args, logger)
+    assert len(records) == 2 and not logger.stats["pg_loss"]
+    for _, _, loaded in records:
+        torch.testing.assert_close(loaded, saved, atol=0, rtol=0)
+    score = torch.cat([r[0] for r in records]).mean().item()
+    assert logger.stats["test_return_mean"][0][1] == pytest.approx(score)

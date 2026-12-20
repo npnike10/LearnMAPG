@@ -34,7 +34,7 @@ class VMASBackend:
         self.limit = options.pop("time_limit")
         seed = options.pop("seed")
         if options.pop("pretrained_wrapper", None) or options.pop("neural_reward_context", False):
-            raise ValueError("Native VMAS does not support pretrained wrappers or reward oracles")
+            raise ValueError("Native VMAS does not support pretrained wrappers or neural reward contexts")
         if options.get("multidiscrete_actions") or options.get("grad_enabled"):
             raise ValueError("Native VMAS requires flat discrete actions and grad_enabled=False")
         if options.keys() & {"num_envs", "wrapper", "wrapper_kwargs", "continuous_actions",
@@ -53,6 +53,8 @@ class VMASBackend:
         ]
         with self._simulator_rng(seeding=True):
             self.env = make_discrete_vmas(scenario, self.batch_size, seed=seed, **options)
+        self.oracle = None
+        self._oracle_params = (scenario, seed, options)
 
         self.width = max(flatdim(space) for space in self.env.observation_space)
         counts = [int(space.n) for space in self.env.action_space]
@@ -68,7 +70,7 @@ class VMASBackend:
         }
 
     @contextmanager
-    def _simulator_rng(self, seeding=False):
+    def _simulator_rng(self, seeding=False, advance=True):
         shared = Environment.vmas_random_state
         previous = shared.copy()
         python_state, numpy_state = random.getstate(), np.random.get_state()
@@ -78,7 +80,8 @@ class VMASBackend:
             shared[:] = self.rng
             try:
                 yield
-                self.rng = shared.copy()
+                if advance:
+                    self.rng = shared.copy()
             finally:
                 shared[:] = previous
                 # VMAS's own RNG context may exit early on simulator errors.
@@ -106,6 +109,21 @@ class VMASBackend:
         with self._simulator_rng():
             observations, _ = self.env.reset(return_info=True)
         return self._observations(observations, slice(None))
+
+    def step_with_oracle(self, active, actions, fields, probabilities, method):
+        # The live environment, simulator RNG and policy RNG must advance
+        # exactly as in a team-reward rollout. Evaluation never enters here.
+        with self._simulator_rng(seeding=self.oracle is None, advance=False):
+            if self.oracle is None:
+                from utils.reward_oracles.vmas import VMASRewardOracle
+
+                self.oracle = VMASRewardOracle(self.env, *self._oracle_params, self.aggregate)
+            per_agent, executed = self.oracle.rewards(active, actions, probabilities, method)
+        step = self.step(active, actions, fields)
+        observed = torch.tensor(step.rewards, dtype=torch.double)
+        if not torch.allclose(executed, observed, rtol=1e-6, atol=1e-6):
+            raise RuntimeError("VMAS oracle disagrees with the executed team reward")
+        return step, per_agent.to(device=self.device, dtype=torch.float32)
 
     def step(self, active, actions, fields):
         # Discrete VMAS spaces are zero-based. Completed worlds must still

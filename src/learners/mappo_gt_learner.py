@@ -1,4 +1,4 @@
-"""PPO with oracle difference rewards or exact LBF marginal rewards."""
+"""PPO with oracle difference or marginal rewards."""
 import torch
 
 from learners.ppo_learner import PPOLearner
@@ -29,6 +29,17 @@ class _GroundTruthMAPPOLearner(PPOLearner):
                 agent_rewards = agent_rewards - self.rew_ms.mean
             agent_rewards = agent_rewards / self.rew_ms.var.sqrt()
         return super().train_critic_sequential(critic, target_critic, batch, agent_rewards, mask)
+
+
+class CollectedMAPPOLearner(_GroundTruthMAPPOLearner):
+    """Use rewards computed from the simulator state at action selection."""
+
+    def __init__(self, mac, scheme, logger, args):
+        super().__init__(mac, scheme, logger, args)
+        self.center_rewards = args.gt_reward == "marginal"
+
+    def _compute_agent_rewards(self, batch):
+        return batch["collected_gt_reward"][:, :-1].detach()
 
 
 class MarginalMAPPOGTLearner(_GroundTruthMAPPOLearner):
