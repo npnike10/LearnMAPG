@@ -1,0 +1,38 @@
+# DAE-MAPPO-GT adapts DAE temporal weighting to MAPPO targets.
+
+action_selector: "soft_policies"
+mask_before_softmax: True
+
+runner: "parallel"
+parallel_backend: "vmas"
+
+buffer_size: 10
+batch_size_run: 10
+batch_size: 10
+
+target_update_interval_or_tau: 200
+
+lr: 0.0003
+hidden_dim: 128
+
+obs_agent_id: True
+obs_last_action: False
+obs_individual_obs: False
+
+agent_output_type: "pi_logits"
+mac: "mappo_gt_mac"
+learner: "dae_mappo_gt"
+dae_beta: 0.8  # Untuned starting value, in [0, 1].
+entropy_coef: 0.01
+use_rnn: True
+standardise_returns: False
+standardise_rewards: True
+q_nstep: 10
+critic_type: "cv_critic"
+epochs: 4
+eps_clip: 0.2
+name: "dae_mappo_gt"
+
+t_max: 10050000
+
+gt_reward: "difference"

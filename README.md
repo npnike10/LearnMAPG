@@ -243,7 +243,8 @@ python src/main.py --config=qmix --env-config=gymma with env_args.time_limit=150
 For native VMAS batching, use `--config=mappo_vmas`, `--config=maa2c_vmas`,
 or `--config=drmappo_vmas` with `--env-config=gymma` and a VMAS task key.
 For ground-truth MAPPO rewards on Dispersion, Dropout and VMAS MPE tasks,
-use `--config=marginal_mappo_gt_vmas` or `--config=drmappo_gt_vmas`.
+use `--config=marginal_mappo_gt_vmas`, `--config=drmappo_gt_vmas` or
+`--config=dae_mappo_gt_vmas`.
 The [native VMAS guide](docs/VMAS.md) covers rollout sizes, reset and collision
 differences, episode handling, and verification. The generic parallel runner
 defaults to subprocess execution.
@@ -276,6 +277,13 @@ assuming that the environment is registered with the ID `my-environment-v1` in t
 EPyMARL defines yaml configuration files for algorithms and environments under `src/config`. `src/config/default.yaml` defines default values for a range of configuration options, including experiment information (`t_max` for number of timesteps of training etc.) and algorithm hyperparameters.
 
 Further environment configs (provided to the main script via `--env-config=...`) can be found in `src/config/envs`. Algorithm configs specifying algorithms and their hyperparameters (provided to the main script via `--config=...`) can be found in `src/config/algs`. To change hyperparameters or define a new algorithm, you can modify these yaml config files or create new ones.
+
+To train **DAE-MAPPO-GT** on LBF, select the LBF reward oracle and set `dae_beta` (default `0.8`).
+
+```sh
+python src/main.py --config=dae_mappo_gt --env-config=gymma with \
+  env_args.key=lbforaging:Foraging-2s-9x9-3p-2f-coop-v3 env_args.time_limit=50 ground_truth_reward_oracle=lbf dae_beta=0.8
+```
 
 # Run a hyperparameter search
 

@@ -12,7 +12,7 @@ def test_wandb_groups_replicates_without_changing_run_data(monkeypatch):
     wandb = Mock()
     monkeypatch.setitem(sys.modules, "wandb", wandb)
 
-    def group(seed, *, backend="vmas", agents=4, as_terminal=False):
+    def group(seed, *, backend="vmas", agents=4, as_terminal=False, beta=None):
         # main.py sets both seed fields before the logger receives the config.
         config = {
             "name": "mappo",
@@ -22,6 +22,8 @@ def test_wandb_groups_replicates_without_changing_run_data(monkeypatch):
             "truncation_as_termination": as_terminal,
             "seed": seed,
         }
+        if beta is not None:
+            config.update(name="dae_mappo_gt", dae_beta=beta)
         original = deepcopy(config)
         run = wandb.init.return_value = Mock()
         logger = Logger(logging.getLogger(__name__))
@@ -45,3 +47,5 @@ def test_wandb_groups_replicates_without_changing_run_data(monkeypatch):
     assert group(42, agents=5) != baseline
     assert group(42, backend="subprocess") != baseline
     assert group(42, as_terminal=True) != baseline
+    assert group(42, beta=.8) == group(43, beta=.8)
+    assert group(42, beta=.8) != group(42, beta=.2)

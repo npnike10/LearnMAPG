@@ -11,6 +11,7 @@ import torch
 from components.episode_buffer import EpisodeBatch
 from controllers.mappo_gt_controller import GroundTruthMAPPOMAC
 from envs.gymma import GymmaWrapper
+from learners.dae_mappo_gt import DAEMAPPOGTLearner
 from learners.drmaa2c_gt_learner import DRMAA2CGTLearner
 from learners.mappo_gt_learner import DRMAPPOGTLearner, MarginalMAPPOGTLearner
 from learners.ppo_learner import PPOLearner
@@ -104,6 +105,11 @@ def test_native_rewards_reach_critic(case, difference, monkeypatch):
     cls = MarginalRwarePPO if warehouse else MarginalMAPPOGTLearner
     if difference:
         cls = DRMAPPOGTLearner
+        # DAE must receive the same differences for every target offset.
+        args.dae_beta = .8
+        dae = DAEMAPPOGTLearner(mac, scheme, Logger(), args)
+        torch.testing.assert_close(dae._compute_agent_rewards(batch)[:, 0], torch.tensor(expected).float(),
+                                   atol=1e-6, rtol=1e-6)
     if difference and use_context:
         # Check the same counterfactuals against the simulator for DRMAA2C-GT.
         ac = DRMAA2CGTLearner(mac, scheme, Logger(), args)

@@ -6,7 +6,9 @@ from utils.reward_oracles import build_replay_reward_evaluator
 from utils.lbf_ground_truth_reward import ACTION_LOAD, calculate_exact_lbf_common_reward_batch
 
 
-class _GroundTruthMAPPOLearner(PPOLearner):
+class OraclePPOLearner(PPOLearner):
+    """Cache one detached oracle calculation per rollout across all PPO epochs."""
+
     def __init__(self, mac, scheme, logger, args):
         if not args.common_reward or args.action_selector != "soft_policies" or not args.mask_before_softmax:
             raise ValueError("Oracle PPO requires a common reward and a recorded masked policy.")
@@ -21,6 +23,10 @@ class _GroundTruthMAPPOLearner(PPOLearner):
         finally:
             self.agent_rewards = None
 
+
+class _PerStepGTLearner(OraclePPOLearner):
+    """Use the same agent reward at every offset of an n-step target."""
+
     def train_critic_sequential(self, critic, target_critic, batch, rewards, mask, bootstrap_mask):
         # PPO updates the running team statistics once before its first epoch.
         agent_rewards = self.agent_rewards
@@ -31,7 +37,7 @@ class _GroundTruthMAPPOLearner(PPOLearner):
         return super().train_critic_sequential(critic, target_critic, batch, agent_rewards, mask, bootstrap_mask)
 
 
-class CollectedMAPPOLearner(_GroundTruthMAPPOLearner):
+class CollectedMAPPOLearner(_PerStepGTLearner):
     """Use rewards computed from the simulator state at action selection."""
 
     def __init__(self, mac, scheme, logger, args):
@@ -42,7 +48,7 @@ class CollectedMAPPOLearner(_GroundTruthMAPPOLearner):
         return batch["collected_gt_reward"][:, :-1].detach()
 
 
-class MarginalMAPPOGTLearner(_GroundTruthMAPPOLearner):
+class MarginalMAPPOGTLearner(_PerStepGTLearner):
     """Exact conditional team rewards for native, zero-penalty LBF."""
 
     center_rewards = True
@@ -207,7 +213,7 @@ class MarginalMAPPOGTLearner(_GroundTruthMAPPOLearner):
         return reward_if_all_load * load * p_load.roll(1, -1) * p_load.roll(2, -1)
 
 
-class DRMAPPOGTLearner(_GroundTruthMAPPOLearner):
+class DRMAPPOGTLearner(_PerStepGTLearner):
     """Hold teammates fixed and integrate over the focal agent's recorded policy."""
 
     center_rewards = False
@@ -217,27 +223,32 @@ class DRMAPPOGTLearner(_GroundTruthMAPPOLearner):
         self.evaluate = build_replay_reward_evaluator(args)
 
     def _compute_agent_rewards(self, batch):
-        probs = batch["behavior_probs"][:, :-1]
-        result = torch.zeros_like(probs[..., 0])
-        episodes, times = batch["filled"][:, 1:, 0].nonzero(as_tuple=True)
-        if not episodes.numel():
-            return result
-        actions = batch["actions"][episodes, times, :, 0].long()
-        policy = probs[episodes, times]
-        observed = batch["reward"][episodes, times, 0]
-        executed = self.evaluate(batch, episodes, times, actions)
-        # Accumulate the change from the executed action. A constant reward
-        # then cancels exactly, even with finite-precision policy weights.
-        changes = torch.zeros_like(policy)
-        alternatives = torch.arange(policy.size(-1), device=actions.device)
-        queries = ((policy > 0) & (actions[..., None] != alternatives)).nonzero()
-        for chunk in queries.split(1024):
-            if not chunk.numel():
-                continue
-            row, agent, action = chunk.unbind(1)
-            joint = actions[row]
-            joint[torch.arange(len(row), device=row.device), agent] = action
-            value = self.evaluate(batch, episodes[row], times[row], joint)
-            changes[row, agent, action] = executed[row] - value
-        result[episodes, times] = (observed - executed)[:, None] + (policy * changes).sum(-1)
+        return replay_difference_rewards(batch, self.evaluate)
+
+
+def replay_difference_rewards(batch, evaluate):
+    """Observed team reward minus the focal policy expectation at each transition."""
+    probs = batch["behavior_probs"][:, :-1]
+    result = torch.zeros_like(probs[..., 0])
+    episodes, times = batch["filled"][:, 1:, 0].nonzero(as_tuple=True)
+    if not episodes.numel():
         return result
+    actions = batch["actions"][episodes, times, :, 0].long()
+    policy = probs[episodes, times]
+    observed = batch["reward"][episodes, times, 0]
+    executed = evaluate(batch, episodes, times, actions)
+    # Accumulate the change from the executed action. A constant reward
+    # then cancels exactly, even with finite-precision policy weights.
+    changes = torch.zeros_like(policy)
+    alternatives = torch.arange(policy.size(-1), device=actions.device)
+    queries = ((policy > 0) & (actions[..., None] != alternatives)).nonzero()
+    for chunk in queries.split(1024):
+        if not chunk.numel():
+            continue
+        row, agent, action = chunk.unbind(1)
+        joint = actions[row]
+        joint[torch.arange(len(row), device=row.device), agent] = action
+        value = evaluate(batch, episodes[row], times[row], joint)
+        changes[row, agent, action] = executed[row] - value
+    result[episodes, times] = (observed - executed)[:, None] + (policy * changes).sum(-1)
+    return result

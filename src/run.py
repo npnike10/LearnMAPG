@@ -111,25 +111,33 @@ def run_sequential(args, logger):
 
 
 def _run_sequential(args, logger, resources):
-    if args.learner == "drmappo_gt":
+    dae = args.learner == "dae_mappo_gt"
+    backend = getattr(args, "parallel_backend", "subprocess")
+    collected_gt = args.learner == "collected_mappo_gt" or (dae and backend == "vmas")
+    replay_gt = args.learner == "drmappo_gt" or (dae and not collected_gt)
+    if replay_gt:
         # Older LBF run configs predate named oracle selection.
         oracle_name = getattr(args, "ground_truth_reward_oracle", None)
-        if not oracle_name and getattr(args, "use_lbf_ground_truth_reward", False):
+        if not oracle_name and not dae and getattr(args, "use_lbf_ground_truth_reward", False):
             oracle_name = args.ground_truth_reward_oracle = "lbf"
         if not oracle_name:
-            raise ValueError("DRMAPPO-GT requires a ground_truth_reward_oracle.")
+            raise ValueError(f"{args.learner} requires a ground_truth_reward_oracle.")
         args.use_lbf_ground_truth_reward = oracle_name == "lbf"
         if oracle_name == "rware":
             args.env_args["neural_reward_context"] = True
 
-    if getattr(args, "parallel_backend", "subprocess") != "subprocess" and args.runner != "parallel":
+    if backend != "subprocess" and args.runner != "parallel":
         raise ValueError("A custom parallel_backend requires runner=parallel")
 
-    if args.learner == "collected_mappo_gt":
-        if getattr(args, "parallel_backend", None) != "vmas" or not args.common_reward:
-            raise ValueError("Collected MAPPO-GT requires native VMAS and a common reward")
+    if dae or collected_gt:
         if args.mac != "mappo_gt_mac" or args.agent_output_type != "pi_logits":
-            raise ValueError("Collected MAPPO-GT requires a recorded categorical policy")
+            raise ValueError("MAPPO-GT requires a recorded categorical policy")
+    if collected_gt:
+        if backend != "vmas" or not args.common_reward:
+            raise ValueError("Collected MAPPO-GT requires native VMAS and a common reward")
+        if dae and (getattr(args, "gt_reward", None) != "difference"
+                    or getattr(args, "ground_truth_reward_oracle", None)):
+            raise ValueError("Native DAE requires gt_reward=difference and no replay oracle")
         if getattr(args, "gt_reward", None) not in {"marginal", "difference"}:
             raise ValueError("Collected MAPPO-GT requires gt_reward=marginal or difference")
 
@@ -182,11 +190,11 @@ def _run_sequential(args, logger, resources):
         )
     if args.learner == "learnmaa2c_neural_gt_learner":
         scheme["warmup_transition"] = {"vshape": (1,), "dtype": th.uint8}
-    if args.learner in {"drmappo_gt", "collected_mappo_gt"}:
+    if replay_gt or collected_gt:
         scheme["behavior_probs"] = {"vshape": (args.n_actions,), "group": "agents"}
-    if args.learner == "collected_mappo_gt":
+    if collected_gt:
         scheme["collected_gt_reward"] = {"vshape": (args.n_agents,)}
-    if args.learner in {"drmappo_gt", "learnmaa2c_neural_gt_learner"} or (
+    if replay_gt or args.learner == "learnmaa2c_neural_gt_learner" or (
         args.learner == "drmaa2c_gt_learner"
         and getattr(args, "ground_truth_reward_oracle", None) in {"rware", "lbf"}
     ):

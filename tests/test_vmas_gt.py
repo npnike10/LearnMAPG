@@ -11,6 +11,7 @@ vmas = pytest.importorskip("vmas")
 
 from components.standarize_stream import RunningMeanStd
 from envs.gymma import reward_aggregation
+from learners.dae_mappo_gt import DAEMAPPOGTLearner
 from learners.ppo_learner import PPOLearner
 from run import run_sequential
 from runners.parallel_runner import ParallelRunner
@@ -160,7 +161,7 @@ def test_reject_unsupported_scenarios_and_invalid_policies():
             oracle.rewards([0], actions, bad, "marginal")
 
 
-PRESETS = ("marginal_mappo_gt_vmas", "drmappo_gt_vmas")
+PRESETS = ("marginal_mappo_gt_vmas", "drmappo_gt_vmas", "dae_mappo_gt_vmas")
 
 
 @pytest.mark.parametrize("preset", PRESETS)
@@ -170,6 +171,7 @@ def test_oracle_reaches_every_critic_epoch_after_early_finish(preset, monkeypatc
     reset = VMASBackend.reset
     oracle_step = VMASBackend.step_with_oracle
     critic_step = PPOLearner.train_critic_sequential
+    dae_returns = DAEMAPPOGTLearner.nstep_returns
     oracle_calls = []
     critic_calls = []
     expected = torch.zeros(2, 2, 2)
@@ -199,6 +201,18 @@ def test_oracle_reaches_every_critic_epoch_after_early_finish(preset, monkeypatc
         expected[active, t] = reference[active].float()
         return oracle_step(self, active, actions, fields, probabilities, method)
 
+    def weighted_returns(self, rewards, mask, bootstrap_mask, values, nsteps):
+        actual = dae_returns(self, rewards, mask, bootstrap_mask, values, nsteps)
+        # Independent simulator expectations are D = r - b. World 0 ends
+        # immediately, while world 1 bootstraps from its own final observation.
+        beta, gamma = args.dae_beta, args.gamma
+        baseline = (team - expected - self.rew_ms.mean) / self.rew_ms.var.sqrt()
+        ref = (rewards - beta * baseline) * mask
+        ref[1, 0] += gamma * (rewards[1, 1] - beta**2 * baseline[1, 1]) + gamma**2 * values[1, 2]
+        ref[1, 1] += gamma * values[1, 2]
+        torch.testing.assert_close(actual, ref, atol=2e-6, rtol=1e-6)
+        return actual
+
     def critic(self, current, target, batch, rewards, mask, bootstrap_mask):
         # Check inputs before each real optimizer step, including reuse of
         # the collection policy and the baseline's running team statistics.
@@ -211,13 +225,17 @@ def test_oracle_reaches_every_critic_epoch_after_early_finish(preset, monkeypatc
             torch.testing.assert_close(self.old_mac.forward(batch, t), batch["behavior_probs"][:, t])
         stats = RunningMeanStd(shape=(1,))
         stats.update(team)
-        centered = expected - stats.mean if preset == "marginal_mappo_gt_vmas" else expected
+        if preset == "dae_mappo_gt_vmas":
+            centered = (team - stats.mean).expand_as(expected)
+        else:
+            centered = expected - stats.mean if preset == "marginal_mappo_gt_vmas" else expected
         torch.testing.assert_close(rewards, centered / stats.var.sqrt(), atol=2e-6, rtol=1e-6)
         critic_calls.append(1)
         return critic_step(self, current, target, batch, rewards, mask, bootstrap_mask)
 
     monkeypatch.setattr(VMASBackend, "reset", start)
     monkeypatch.setattr(VMASBackend, "step_with_oracle", collect)
+    monkeypatch.setattr(DAEMAPPOGTLearner, "nstep_returns", weighted_returns)
     monkeypatch.setattr(PPOLearner, "train_critic_sequential", critic)
     torch.manual_seed(42)
     logger = Logger(logging.getLogger(__name__))
