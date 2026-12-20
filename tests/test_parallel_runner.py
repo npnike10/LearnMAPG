@@ -80,13 +80,15 @@ def test_staggered_subprocess_episodes():
 
 
 @pytest.mark.parametrize("algorithm", ["mappo", "maa2c"])
-def test_sampled_evaluation_and_checkpoint(algorithm, monkeypatch, tmp_path):
+@pytest.mark.parametrize("backend", ["subprocess", "vmas"])
+def test_sampled_evaluation_and_checkpoint(algorithm, backend, monkeypatch, tmp_path):
     pytest.importorskip("vmas")
     pytest.importorskip("shimmy")
     args = config(algorithm, "vmas-simple_spread")
+    args.parallel_backend = backend
     args.local_results_path = str(tmp_path)
     assert args.test_greedy and args.action_selector == "soft_policies"
-    samples, calls = [], []
+    samples, calls, policies = [], [], []
     select = SoftPoliciesSelector.select_action
     rollout = ParallelRunner.run
 
@@ -100,6 +102,7 @@ def test_sampled_evaluation_and_checkpoint(algorithm, monkeypatch, tmp_path):
         return actual
 
     def record(self, test_mode=False):
+        policies.append([p.detach().clone() for p in self.mac.parameters()])
         batch = rollout(self, test_mode)
         calls.append((test_mode, self.t_env, batch["obs"][:, 0].clone()))
         # Gymma's outer TimeLimit does not set info["episode_limit"] for VMAS.
@@ -129,6 +132,16 @@ def test_sampled_evaluation_and_checkpoint(algorithm, monkeypatch, tmp_path):
     assert [(test, t) for test, t, _ in calls[3:]] == [(True, 6)] * 4
     assert len(samples) == 16 and any(samples)
     assert torch.equal(calls[0][2], calls[3][2])
+    for loaded in policies[3:]:
+        torch.testing.assert_close(loaded, policies[1], rtol=0, atol=0)
     assert logger.stats["test_ep_length_mean"] == [(6, 3)] * 2
     assert len(logger.stats["test_return_mean"]) == 2
     assert not logger.stats["pg_loss"]
+
+
+def test_explicit_backend_requires_parallel_runner():
+    args = config("maa2c", "vmas-simple_spread", size=1)
+    args.runner = "episode"
+    args.parallel_backend = "vmas"
+    with pytest.raises(ValueError, match="runner=parallel"):
+        run_sequential(args, Logger(logging.getLogger(__name__)))
