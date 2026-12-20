@@ -24,8 +24,14 @@ class VMASWrapper(gym.Env):
         "render_fps": 10,
     }
 
-    def __init__(self, env_name, **kwargs):
-        self._env = make_discrete_vmas(env_name, 1, wrapper="gymnasium", **kwargs)
+    def __init__(self, env_name, render_mode=None, wrapper_kwargs=None, **kwargs):
+        # VMAS' Gymnasium wrapper owns the render mode.
+        options = dict(wrapper_kwargs or {})
+        if render_mode is not None:
+            options["render_mode"] = render_mode
+        self._env = make_discrete_vmas(
+            env_name, 1, wrapper="gymnasium", wrapper_kwargs=options, **kwargs,
+        )
 
         self.n_agents = self._env.unwrapped.n_agents
 
@@ -36,8 +42,10 @@ class VMASWrapper(gym.Env):
         obss, info = self._env.reset(*args, **kwargs)
         return obss, compress_info(info)
 
-    def render(self, mode="human"):
-        return self._env.render(mode=mode)
+    def render(self):
+        # VMAS' gymnasium wrapper renders in the mode set on construction (e.g.
+        # by adding `render_mode` to `env_args`, default "human")
+        return self._env.render()
 
     def step(self, actions):
         obss, rews, done, truncated, info = self._env.step(actions)
