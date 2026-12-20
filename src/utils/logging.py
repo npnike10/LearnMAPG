@@ -62,9 +62,12 @@ class Logger:
             env_name += "_" + config["env_args"]["key"]
 
         non_hash_keys = ["seed"]
+        # main.py also passes the run seed to the environment. Keep both in the saved config.
+        group_config = {**config, "env_args": config["env_args"].copy()}
+        group_config["env_args"].pop("seed", None)
         self.config_hash = sha256(
             json.dumps(
-                {k: v for k, v in config.items() if k not in non_hash_keys},
+                {k: v for k, v in group_config.items() if k not in non_hash_keys},
                 sort_keys=True,
             ).encode("utf8")
         ).hexdigest()[-10:]
