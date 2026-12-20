@@ -4,6 +4,7 @@ import torch as th
 
 from .actor_critic_learner import ActorCriticLearner
 from utils.reward_oracles import build_reward_oracle
+from utils.rl_utils import build_masks
 
 
 class DRMAA2CGTLearner(ActorCriticLearner):
@@ -17,68 +18,41 @@ class DRMAA2CGTLearner(ActorCriticLearner):
         super().__init__(mac, scheme, logger, args)
         self.reward_oracle = build_reward_oracle(args.ground_truth_reward_oracle, args)
 
-    def _counterfactual_rewards(self, batch, actions):
+    def _counterfactual_rewards(self, batch, actions, mask):
         """Evaluate R(s, (a^-i, a_i')) for all focal agents and actions."""
-        states = batch["state"][:, :-1]
-        joint_actions = actions.squeeze(-1).long()
-        batch_size, sequence_length, _ = joint_actions.shape
-
-        counterfactual_actions = (
-            joint_actions.unsqueeze(2)
-            .unsqueeze(3)
-            .expand(-1, -1, self.n_agents, self.n_actions, -1)
-            .clone()
-        )
-        focal_agents = th.arange(self.n_agents, device=joint_actions.device).view(
-            1, 1, self.n_agents, 1, 1
-        )
-        candidate_actions = th.arange(self.n_actions, device=joint_actions.device).view(
-            1, 1, 1, self.n_actions, 1
-        )
-        counterfactual_actions.scatter_(
-            dim=-1,
-            index=focal_agents.expand(
-                batch_size, sequence_length, -1, self.n_actions, -1
-            ),
-            src=candidate_actions.expand(
-                batch_size, sequence_length, self.n_agents, -1, -1
-            ),
-        )
-
-        expanded_states = (
-            states.unsqueeze(2)
-            .unsqueeze(3)
-            .expand(-1, -1, self.n_agents, self.n_actions, -1)
-            .reshape(-1, states.size(-1))
-        )
-        if self.args.ground_truth_reward_oracle in {"rware", "lbf"}:
-            valid = batch["filled"][:, :-1, 0].bool().clone()
-            valid[:, 1:] &= ~batch["terminated"][:, :-2, 0].bool()
-            rewards = states.new_zeros(batch_size, sequence_length, self.n_agents, self.n_actions)
-            context = batch["reward_oracle_context"][:, :-1][valid]
-            count = context.size(0)
-            if count:
-                contexts = context[:, None, None, :].expand(-1, self.n_agents, self.n_actions, -1)
-                valid_states = states[valid][:, None, None, :].expand(-1, self.n_agents, self.n_actions, -1)
-                rewards[valid] = self.reward_oracle.evaluate(
-                    valid_states.reshape(-1, states.size(-1)),
-                    counterfactual_actions[valid].reshape(-1, self.n_agents),
-                    contexts.reshape(-1, context.size(-1)),
-                ).reshape(count, self.n_agents, self.n_actions)
+        valid = mask.squeeze(-1).bool()
+        states = batch["state"][:, :-1][valid]
+        rewards = states.new_zeros(*valid.shape, self.n_agents, self.n_actions)
+        count = states.size(0)
+        if count == 0:
             return rewards
 
-        rewards = self.reward_oracle.evaluate(
-            expanded_states, counterfactual_actions.reshape(-1, self.n_agents)
+        joint = actions[valid].squeeze(-1).long()
+        candidates = joint[:, None, None, :].expand(-1, self.n_agents, self.n_actions, -1).clone()
+        agents = th.arange(self.n_agents, device=joint.device)
+        alternatives = th.arange(self.n_actions, device=joint.device)
+        candidates.scatter_(
+            -1,
+            agents[None, :, None, None].expand(count, -1, self.n_actions, -1),
+            alternatives[None, None, :, None].expand(count, self.n_agents, -1, -1),
         )
-        return rewards.reshape(batch_size, sequence_length, self.n_agents, self.n_actions)
+
+        def expand_rows(rows):
+            return rows[:, None, None, :].expand(
+                -1, self.n_agents, self.n_actions, -1
+            ).reshape(-1, rows.size(-1))
+
+        inputs = [expand_rows(states), candidates.reshape(-1, self.n_agents)]
+        if getattr(self.reward_oracle, "requires_context", False):
+            inputs.append(expand_rows(batch["reward_oracle_context"][:, :-1][valid]))
+        rewards[valid] = self.reward_oracle.evaluate(*inputs).reshape(count, self.n_agents, self.n_actions)
+        return rewards
 
     def train(self, batch, t_env, episode_num):
         self._pg_diagnostics.begin_update(self, batch, t_env)
         env_rewards = batch["reward"][:, :-1]
         actions = batch["actions"][:, :-1]
-        terminated = batch["terminated"][:, :-1].float()
-        mask = batch["filled"][:, :-1].float()
-        mask[:, 1:] = mask[:, 1:] * (1 - terminated[:, :-1])
+        mask, bootstrap_mask = build_masks(batch)
 
         if mask.sum() == 0:
             self.logger.log_stat("Mask_Sum_Zero", 1, t_env)
@@ -101,7 +75,7 @@ class DRMAA2CGTLearner(ActorCriticLearner):
             mac_out.append(self.mac.forward(batch, t=t))
         pi = th.stack(mac_out, dim=1)
 
-        counterfactual_rewards = self._counterfactual_rewards(batch, actions)
+        counterfactual_rewards = self._counterfactual_rewards(batch, actions, mask)
         if self.args.standardise_rewards:
             counterfactual_rewards = (counterfactual_rewards - self.rew_ms.mean) / th.sqrt(
                 self.rew_ms.var
@@ -117,7 +91,8 @@ class DRMAA2CGTLearner(ActorCriticLearner):
         difference_rewards = (rewards_taken - expected_rewards).detach()
 
         advantages, critic_train_stats = self.train_critic_sequential(
-            self.critic, self.target_critic, batch, difference_rewards, critic_mask
+            self.critic, self.target_critic, batch, difference_rewards, critic_mask,
+            bootstrap_mask.expand_as(critic_mask),
         )
         advantages = advantages.detach()
 

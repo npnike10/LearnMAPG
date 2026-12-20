@@ -1,4 +1,5 @@
 from functools import partial
+from .env_execution import episode_end
 from .neural_warmup import warmup_actions
 
 import numpy as np
@@ -110,23 +111,16 @@ class EpisodeRunner:
                     self.t_env+self.t, self.args, test_mode)
                 self.batch.update({'warmup_transition': warmup[:,None]}, ts=self.t, mark_filled=False)
             _, reward, terminated, truncated, env_info = self.env.step(actions[0])
-            # The episode ends on termination or truncation, but only a real
-            # termination is stored as terminal (time-limit truncations are not),
-            # unless truncation_as_termination is set.
-            episode_done = terminated or truncated
+            episode_done, terminal = episode_end(
+                terminated, truncated, env_info, self.args.truncation_as_termination
+            )
             if test_mode and self.args.render:
                 self.env.render()
             episode_return += reward
 
             post_transition_data = {
                 "actions": actions,
-                "terminated": [
-                    (
-                        episode_done
-                        if self.args.truncation_as_termination
-                        else terminated,
-                    )
-                ],
+                "terminated": [(terminal,)],
             }
             if self.args.common_reward:
                 post_transition_data["reward"] = [(reward,)]

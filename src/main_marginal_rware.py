@@ -62,8 +62,8 @@ class MarginalRwarePPO(PPOLearner):
             path.mkdir(parents=True,exist_ok=True)
             self.save_models(str(path))
 
-    def train_critic_sequential(self,critic,target,batch,rewards,mask):
-        return super().train_critic_sequential(critic,target,batch,self.agent_rewards,mask)
+    def train_critic_sequential(self, critic, target, batch, rewards, mask, bootstrap_mask):
+        return super().train_critic_sequential(critic, target, batch, self.agent_rewards, mask, bootstrap_mask)
 
     def save_models(self,path):
         super().save_models(path)

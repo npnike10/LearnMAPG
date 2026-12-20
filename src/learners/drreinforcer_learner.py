@@ -1,6 +1,6 @@
 from components.episode_buffer import EpisodeBatch
 from modules.rewards import REGISTRY as rewards_registry
-from utils.rl_utils import discount_rewards
+from utils.rl_utils import build_masks, discount_rewards
 import torch as th
 from torch.optim import RMSprop
 
@@ -34,8 +34,7 @@ class DrReinforceRLearner:
         rewards = batch["reward"][:, :-1]
         actions = batch["actions"][:, :]
         terminated = batch["terminated"][:, :-1].float()
-        mask = batch["filled"][:, :-1].float()
-        mask[:, 1:] = mask[:, 1:] * (1 - terminated[:, :-1])
+        mask, _ = build_masks(batch)
         avail_actions = batch["avail_actions"][:, :-1]
 
         reward_mask = mask.clone()

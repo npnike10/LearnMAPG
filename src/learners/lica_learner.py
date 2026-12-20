@@ -3,7 +3,7 @@ from components.episode_buffer import EpisodeBatch
 from components.standarize_stream import RunningMeanStd
 from modules.critics.lica import LICACritic
 from components.action_selectors import multinomial_entropy
-from utils.rl_utils import build_td_lambda_targets
+from utils.rl_utils import build_masks, build_td_lambda_targets
 import torch as th
 from torch.optim import RMSprop, Adam
 
@@ -44,9 +44,7 @@ class LICALearner:
         max_t = batch.max_seq_length
         rewards = batch["reward"][:, :-1]
         actions = batch["actions"][:, :]
-        terminated = batch["terminated"][:, :-1].float()
-        mask = batch["filled"][:, :-1].float()
-        mask[:, 1:] = mask[:, 1:] * (1 - terminated[:, :-1])
+        mask, _ = build_masks(batch)
         avail_actions = batch["avail_actions"][:, :-1]
 
         # Calculate action policy distribution and entropy

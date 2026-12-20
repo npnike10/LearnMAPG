@@ -10,10 +10,10 @@ from components.episode_buffer import EpisodeBatch
 from components.standarize_stream import RunningMeanStd
 from modules.critics import REGISTRY as critic_resigtry
 from utils.pg_diagnostics import PolicyGradientDiagnostics
-from utils.rl_utils import build_masks
+from utils.rl_utils import NStepReturnsMixin, build_masks
 
 
-class ActorCriticLearner:
+class ActorCriticLearner(NStepReturnsMixin):
     def __init__(self, mac, scheme, logger, args):
         self.args = args
         self.n_agents = args.n_agents
@@ -228,30 +228,6 @@ class ActorCriticLearner:
             (target_returns * mask).sum().item() / mask_elems
         )
         return masked_td_error, running_log
-
-    def nstep_returns(self, rewards, mask, bootstrap_mask, values, nsteps):
-        nstep_values = th.zeros_like(values[:, :-1])
-        for t_start in range(rewards.size(1)):
-            nstep_return_t = th.zeros_like(values[:, 0])
-            for step in range(nsteps + 1):
-                t = t_start + step
-                if t >= rewards.size(1):
-                    break
-                elif step == nsteps:
-                    nstep_return_t += self.args.gamma**step * values[:, t] * mask[:, t]
-                elif t == rewards.size(1) - 1 and self.args.add_value_last_step:
-                    nstep_return_t += self.args.gamma**step * rewards[:, t] * mask[:, t]
-                    # only bootstrap if the episode is still running at the last
-                    # step and did not terminate there (truncations bootstrap)
-                    nstep_return_t += (
-                        self.args.gamma ** (step + 1)
-                        * values[:, t + 1]
-                        * bootstrap_mask[:, t]
-                    )
-                else:
-                    nstep_return_t += self.args.gamma**step * rewards[:, t] * mask[:, t]
-            nstep_values[:, t_start, :] = nstep_return_t
-        return nstep_values
 
     def _update_targets(self):
         self.target_critic.load_state_dict(self.critic.state_dict())

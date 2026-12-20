@@ -16,6 +16,18 @@ class EnvStep(NamedTuple):
     infos: list
 
 
+def episode_end(terminated, truncated, info, truncation_as_termination):
+    """Return whether to stop collection and whether to stop bootstrapping."""
+    done = terminated or truncated
+    if truncation_as_termination:
+        return done, done
+    # Older EPyMARL adapters return a single done flag and mark a timeout
+    # in info. Explicit simultaneous Gymnasium flags always retain the goal.
+    if terminated and not truncated and info.get("episode_limit") is True:
+        return True, False
+    return done, terminated
+
+
 class SubprocessBackend:
     """One Gymma or other MultiAgentEnv per worker, as in the original runner."""
 

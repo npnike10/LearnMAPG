@@ -44,11 +44,8 @@ class StageGateMMDPRewardOracle:
         stage_observations = states[:, : self.obs_dim]
         stage = stage_observations.argmax(dim=-1)
 
-        # DRMAA2C-GT evaluates whole replay tensors before its loss mask is
-        # applied. Those tensors can therefore include a terminal successor
-        # state (stage == n_agents) and zero-padded rows. Neither represents
-        # an actionable pre-transition state. Clamp only for the gather's
-        # safety, then exclude such rows from receiving reward.
+        # Full state tables can include terminal and padded rows. Keep the
+        # gather in bounds and assign zero reward to those rows.
         valid_nonterminal = (stage_observations.sum(dim=-1) > 0) & (
             stage < self.n_agents
         )

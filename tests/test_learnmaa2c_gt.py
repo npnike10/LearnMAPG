@@ -12,9 +12,8 @@ from components.episode_buffer import EpisodeBatch
 from components.transforms import OneHot
 from controllers.basic_controller import BasicMAC
 from learners.actor_critic_learner import ActorCriticLearner
-from learners.learnmaa2c_gt_learner import (
-    LearnMAA2CGTLearner, transition_mask,
-)
+from learners.learnmaa2c_gt_learner import LearnMAA2CGTLearner
+from utils.rl_utils import build_masks
 from utils.dynamics_adapters import (
     FullEnumerationDynamicsAdapter, StageGateMMDPDynamicsAdapter, TabularDynamicsAdapter,
 )
@@ -32,7 +31,7 @@ def arguments(n=3, scalarisation="sum", **overrides):
         mac="basic_mac", agent="rnn", agent_output_type="pi_logits",
         mask_before_softmax=True, action_selector="soft_policies", critic_type="cv_critic",
         obs_individual_obs=False, obs_agent_id=True, hidden_dim=16, use_cuda=False,
-        lr=0.0007, gamma=0.9, q_nstep=3, add_value_last_step=True,
+        lr=0.0007, gamma=0.9, q_nstep=3, add_value_last_step=True, truncation_as_termination=False,
         grad_norm_clip=10, entropy_coef=0.01, target_update_interval_or_tau=0.01,
         learner_log_interval=1, ground_truth_reward_oracle="stage_gate_mmdp",
         dynamics_adapter="stage_gate_mmdp", dynamics_model="stage_gate_mmdp",
@@ -255,7 +254,7 @@ def test_shaped_rewards_use_exact_stochastic_expectation_not_realized_successor(
     actions = th.tensor([[[[1], [0], [1]]], [[[1], [0], [1]]]])
     batch.update({"actions": actions, "reward": th.full((2, 1, 1), 7., dtype=th.float64),
                   "terminated": th.tensor([[[0]], [[1]]], dtype=th.uint8)}, ts=slice(0, 1), mark_filled=False)
-    shaped = learner._shaped_rewards(batch, transition_mask(batch))
+    shaped = learner._shaped_rewards(batch, build_masks(batch)[0])
     probabilities = model.get_transition_probabilities(np.array([2]), actions[:, 0, :, 0].numpy()[:1])[0]
     expectation = th.tensor(probabilities) @ learner.Phi.T
     expected = 7 + args.gamma * expectation - learner.Phi[:, 2]
@@ -265,7 +264,7 @@ def test_shaped_rewards_use_exact_stochastic_expectation_not_realized_successor(
     # Changing the sampled outcomes cannot change the model-expected reward.
     batch["state"][:, 1] = batch["state"][:, 1].flip(0)
     batch["terminated"][:, 0] = batch["terminated"][:, 0].flip(0)
-    th.testing.assert_close(learner._shaped_rewards(batch, transition_mask(batch)), shaped)
+    th.testing.assert_close(learner._shaped_rewards(batch, build_masks(batch)[0]), shaped)
 
 
 def direct_variance_blocks(model, state, agent, policy, occupancy):
@@ -463,7 +462,8 @@ def test_guard_reward_scale_and_reduced_full_agreement(factor):
 def mixed_batch(args):
     model = StageGateMMDPDynamicsAdapter(args)
     inputs = model.get_policy_inputs()
-    batch = EpisodeBatch(replay_scheme(3), {"agents": 3}, 3, 5)
+    batch = EpisodeBatch(replay_scheme(3), {"agents": 3}, 3, 5,
+                         preprocess={"actions": ("actions_onehot", [OneHot(3)])})
     # True terminal after three steps; truncation after two; truncation after four.
     for episode, stages in enumerate(([0, 1, 2, 3], [0, 1, 1], [0, 0, 1, 2, 2])):
         length = len(stages) - 1
@@ -487,15 +487,14 @@ def test_shaping_terminal_truncation_padding_and_telescoping():
     batch = mixed_batch(args)
     learner = LearnMAA2CGTLearner(BasicMAC(batch.scheme, {"agents": 3}, args), batch.scheme, Logger(), args)
     learner.Phi = th.tensor([[2., 3., 5., 0.], [-1., 4., 2., 0.], [0., 1., -2., 0.]])
-    mask = transition_mask(batch)
-    # Vanilla masks count the shorter truncation's final observation as a row.
-    assert mask.squeeze(-1).sum(dim=1).tolist() == [3, 3, 4]
+    mask, bootstrap = build_masks(batch)
+    assert mask.squeeze(-1).sum(dim=1).tolist() == [3, 2, 4]
     shaped = learner._shaped_rewards(batch, mask)
     th.testing.assert_close(shaped[0, 2], 3 - learner.Phi[:, 2])
     th.testing.assert_close(shaped[1, 1], (args.gamma - 1) * learner.Phi[:, 1])
     assert not shaped[~mask.squeeze(-1).bool()].any()
     assert not shaped[1, 2].any()  # No PBRS lookup on the fictitious padded transition.
-    # Check the PBRS identity on actual transitions, separately from critic bugs.
+    # Check the PBRS identity on actual transitions.
     for b, length in enumerate([3, 2, 4]):
         discounts = args.gamma ** th.arange(length, dtype=th.float32)
         difference = shaped[b, :length] - batch["reward"][b, :length]
@@ -504,30 +503,26 @@ def test_shaping_terminal_truncation_padding_and_telescoping():
         expected = -learner.Phi[:, 0] + args.gamma ** length * learner.Phi[:, following]
         th.testing.assert_close(total, expected, atol=2e-6, rtol=1e-6)
 
+    # A consistent shaped critic cancels the remaining potential at any
+    # cutoff, including a short episode surrounded by longer ones.
+    filled = batch["filled"].squeeze(-1).bool()
+    potential = shaped.new_zeros(batch.batch_size, batch.max_seq_length, args.n_agents)
+    state_ids = learner.adapter.states_to_indices(batch["state"][filled])
+    potential[filled] = learner.Phi[:, state_ids].T
+    values = th.full_like(potential, 1.5)
+    for n in (1, 2, 5):
+        base = learner.nstep_returns(batch["reward"][:, :-1], mask, bootstrap, values, n)
+        actual = learner.nstep_returns(shaped, mask, bootstrap, values - potential, n)
+        th.testing.assert_close(actual, (base - potential[:, :-1]) * mask)
+
 
 def test_inherited_targets_and_masks_preserve_vanilla_boundaries():
     assert LearnMAA2CGTLearner.train_critic_sequential is ActorCriticLearner.train_critic_sequential
     assert LearnMAA2CGTLearner.nstep_returns is ActorCriticLearner.nstep_returns
     batch = mixed_batch(arguments())
-    expected_mask = batch["filled"][:, :-1].float()
-    expected_mask[:, 1:] *= 1 - batch["terminated"][:, :-1][:, :-1].float()
-    th.testing.assert_close(transition_mask(batch), expected_mask)
-    learner = ActorCriticLearner.__new__(ActorCriticLearner)
-    learner.args = arguments(gamma=0.9)
-    rewards = th.tensor([0., 0., 1.]).view(1, 3, 1)
-    values = th.tensor([0., 0., 0., 10.]).view(1, 4, 1)
-    # This intentional baseline limitation also affects true terminal successors.
-    targets = learner.nstep_returns(rewards, th.ones_like(rewards), values, 5)
-    th.testing.assert_close(targets.flatten(), th.tensor([8.1, 9., 10.]))
-    # A shorter collection cutoff is not bootstrapped by the legacy helper.
-    rewards = th.zeros(1, 4, 1)
-    mask = th.tensor([1., 1., 0., 0.]).view(1, 4, 1)
-    values = th.tensor([0., 0., 10., 0., 0.]).view(1, 5, 1)
-    assert not learner.nstep_returns(rewards, mask, values, 5).any()
-    # A cutoff at the global batch end does retain the bootstrap.
-    targets = learner.nstep_returns(th.zeros(1, 3, 1), th.ones(1, 3, 1),
-                                    th.tensor([0., 0., 0., 10.]).view(1, 4, 1), 5)
-    th.testing.assert_close(targets.flatten(), th.tensor([7.29, 8.1, 9.]))
+    mask, bootstrap = build_masks(batch)
+    assert mask.squeeze(-1).tolist() == [[1, 1, 1, 0], [1, 1, 0, 0], [1, 1, 1, 1]]
+    assert bootstrap.squeeze(-1).tolist() == [[1, 1, 0, 0], [1, 1, 0, 0], [1, 1, 1, 1]]
 
 
 @pytest.mark.parametrize("setting,value", [("use_rnn", True), ("obs_last_action", True),
@@ -670,7 +665,7 @@ def test_runners_preserve_true_terminal(runner_name, boundary, monkeypatch):
     try:
         batch = runner.run()
         assert batch["terminated"][:, length - 1, 0].bool().tolist() == [is_goal] * args.batch_size_run
-        assert transition_mask(batch).sum().item() == length * args.batch_size_run
+        assert build_masks(batch)[0].sum().item() == length * args.batch_size_run
         model = StageGateMMDPDynamicsAdapter(args)
         assert model.states_to_indices(batch["state"][:, length]).tolist() == [length] * args.batch_size_run
     finally:

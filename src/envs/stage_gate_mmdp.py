@@ -123,8 +123,7 @@ class StageGateMMDP(gym.Env):
         terminated = self.done()
         truncated = self.steps >= self.time_limit and not terminated
 
-        # Legacy EPyMARL runners merge the flags and consult episode_limit.
-        # Use our internal flag so a goal at the outer TimeLimit still wins.
+        # Keep the timeout statistic separate from goals at the outer limit.
         return self.observation(), rewards, terminated, truncated, {"episode_limit": truncated}
 
     def reset(

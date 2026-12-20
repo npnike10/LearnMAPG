@@ -18,7 +18,7 @@ def discount_rewards(rewards, terminated, mask, n_agents, gamma):
     # Assumes  <reward >, <terminated > in (at least) B*T-1*1
     # Initialise  last  return  for  not  terminated  episodes
     ret = rewards.new_zeros(*rewards.shape)
-    ret[:, -1] = rewards[:, -1]
+    ret[:, -1] = rewards[:, -1] * mask[:, -1]
     # Backwards  recursive  update  of the "forward  view"
     for t in range(ret.shape[1] - 2, -1,  -1):
         ret[:, t] = mask[:, t] * rewards[:, t] + gamma * ret[:, t + 1] * (1 - terminated[:, t])
@@ -62,3 +62,38 @@ def build_masks(batch):
     terminated = batch["terminated"][:, :-1].float()
     bootstrap_mask = valid_mask * (1 - terminated)
     return valid_mask, bootstrap_mask
+
+
+class NStepReturnsMixin:
+    """Shared n-step targets for EPyMARL's state-value and action-value critics."""
+
+    def nstep_returns(self, rewards, mask, bootstrap_mask, values, nsteps):
+        """Use each episode's actual successor, including at a collection cutoff.
+
+        EPyMARL stores one episode per row, with T transition slots and T+1
+        observations. The final observation has a value but no outgoing reward.
+        Masks may be shared by all agents (COMA) or expanded per agent.
+        """
+        valid = mask.bool()
+        if nsteps == 0:
+            return th.where(valid, values[:, :-1], 0.0)
+
+        next_valid = th.cat((valid[:, 1:], th.zeros_like(valid[:, :1])), dim=1)
+        rewards = th.where(valid, rewards, 0.0)
+        # The last reward counts even when its successor is terminal.
+        bootstrap = bootstrap_mask.bool()
+        if not self.args.add_value_last_step:
+            bootstrap = bootstrap & next_valid
+        next_values = th.where(bootstrap, values[:, 1:], 0.0)
+        cutoff_values = th.where(next_valid, 0.0, next_values)
+
+        # Sum each offset for all starting times together. Before the n-step
+        # horizon only a cutoff bootstraps. At the horizon any live state does.
+        targets = th.zeros_like(values[:, :-1])
+        length = rewards.size(1)
+        for offset in range(min(nsteps, length)):
+            window = targets[:, :length - offset]
+            window += self.args.gamma**offset * rewards[:, offset:]
+            successor = next_values if offset + 1 == nsteps else cutoff_values
+            window += self.args.gamma ** (offset + 1) * successor[:, offset:]
+        return targets

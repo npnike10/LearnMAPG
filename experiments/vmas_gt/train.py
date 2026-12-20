@@ -59,14 +59,14 @@ class ExactPPO(PPOLearner):
             self.agent_rewards=None
 
 
-    def train_critic_sequential(self, critic, target_critic, batch, rewards, mask):
+    def train_critic_sequential(self, critic, target_critic, batch, rewards, mask, bootstrap_mask):
         # PPO updates the running team statistics once before its first epoch.
         agent_rewards = self.agent_rewards
         if self.args.standardise_rewards:
             if self.center_rewards:
                 agent_rewards = agent_rewards - self.rew_ms.mean
             agent_rewards = agent_rewards / self.rew_ms.var.sqrt()
-        return super().train_critic_sequential(critic, target_critic, batch, agent_rewards, mask)
+        return super().train_critic_sequential(critic, target_critic, batch, agent_rewards, mask, bootstrap_mask)
 
 
 def write_json(path,obj):

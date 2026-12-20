@@ -68,7 +68,7 @@ def check_rollout(env, batch, joint_actions, aggregation, logger):
         # The runner accumulates returns before converting replay rewards to float32.
         returns[active] += reward[active]
         expected["reward"][active, t] = reward[active].float()
-        expected["terminated"][done, t] = 1
+        expected["terminated"][active & terminal, t] = 1
         for i in done.nonzero().flatten():
             final_infos.append({
                 f"{agent.name}/{key}": value[i].numpy()
@@ -215,7 +215,7 @@ def test_reference_detects_faults(fault):
         elif fault == "avail_actions":
             batch["avail_actions"].fill_(1)
         elif fault == "terminated":
-            batch["terminated"].zero_()
+            batch["terminated"][:, -2] = 1  # misclassify the outer time limit
         else:
             actions[0] = actions[0].flip(0)
         env = vmas.make_env(

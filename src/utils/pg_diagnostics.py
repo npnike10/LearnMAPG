@@ -12,6 +12,7 @@ import torch as th
 from components.episode_buffer import EpisodeBatch
 from utils.dynamics_adapters import build_dynamics_adapter
 from utils.reward_oracles import build_reward_oracle
+from utils.rl_utils import build_masks
 from utils.tabular_evaluation import evaluate_task, exact_task_gradient, gradient_vectors, tabular_policy
 
 
@@ -41,7 +42,8 @@ def copy_mac(mac):
     return frozen
 
 
-def model_batch(adapter, oracle, spec, policy, batch_size, scheme, device, rng):
+def model_batch(adapter, oracle, spec, policy, batch_size, scheme, device, rng,
+                *, truncation_as_termination=False):
     """Fresh on-policy episodes, including a filled final observation and raw rewards."""
     policy = np.asarray(policy, dtype=np.float64)
     policy = policy / policy.sum(axis=-1, keepdims=True)
@@ -78,7 +80,7 @@ def model_batch(adapter, oracle, spec, policy, batch_size, scheme, device, rng):
                 reward = sampled.reshape(-1)[0]
             is_terminal = following == adapter.get_terminal_state()
             actions[b, t], rewards[b, t, 0] = joint, reward
-            terminated[b, t, 0] = is_terminal
+            terminated[b, t, 0] = is_terminal or (truncation_as_termination and t + 1 == horizon)
             history[b, t + 1] = following
             lengths[b] = t + 1
             if is_terminal:
@@ -103,9 +105,7 @@ def model_batch(adapter, oracle, spec, policy, batch_size, scheme, device, rng):
 
 def frozen_estimator_gradients(snapshot, batch, return_stats_before, kind):
     """Same rewards, cached-critic estimator, masks and log stabilization as training."""
-    mask = batch["filled"][:, :-1].float()
-    terminal = batch["terminated"][:, :-1].float()
-    mask[:, 1:] *= 1 - terminal[:, :-1]
+    mask, bootstrap_mask = build_masks(batch)
     agent_mask = mask.repeat(1, 1, snapshot.n_agents)
     snapshot.mac.init_hidden(batch.batch_size)
     pi = th.stack([snapshot.mac.forward(batch, t=t) for t in range(batch.max_seq_length - 1)], 1)
@@ -114,7 +114,7 @@ def frozen_estimator_gradients(snapshot, batch, return_stats_before, kind):
         if kind == "LearnMAA2CGTLearner":
             rewards = snapshot._shaped_rewards(batch, mask)
         elif kind == "DRMAA2CGTLearner":
-            counterfactual = snapshot._counterfactual_rewards(batch, batch["actions"][:, :-1])
+            counterfactual = snapshot._counterfactual_rewards(batch, batch["actions"][:, :-1], mask)
             if snapshot.args.standardise_rewards:
                 counterfactual = (counterfactual - snapshot.rew_ms.mean) / th.sqrt(snapshot.rew_ms.var)
             policy = pi.detach() * batch["avail_actions"][:, :-1]
@@ -128,7 +128,9 @@ def frozen_estimator_gradients(snapshot, batch, return_stats_before, kind):
         values = snapshot.target_critic(batch).squeeze(3)
         if snapshot.args.standardise_returns:
             values = values * th.sqrt(return_stats_before.var) + return_stats_before.mean
-        targets = snapshot.nstep_returns(rewards, agent_mask, values, snapshot.args.q_nstep)
+        targets = snapshot.nstep_returns(
+            rewards, agent_mask, bootstrap_mask.expand_as(agent_mask), values, snapshot.args.q_nstep
+        )
         if snapshot.args.standardise_returns:
             targets = (targets - snapshot.ret_ms.mean) / th.sqrt(snapshot.ret_ms.var)
         advantages = (targets - snapshot.critic(batch)[:, :-1].squeeze(3)) * agent_mask
@@ -345,7 +347,8 @@ class PolicyGradientDiagnostics:
                     raise ValueError("a positive training batch_size is required")
                 for seed in seeds:
                     batch = model_batch(self.adapter, self.oracle, self.spec, policy, batch_size, self.scheme,
-                                        next(iter(snapshot.mac.parameters())).device, np.random.default_rng(seed))
+                                        next(iter(snapshot.mac.parameters())).device, np.random.default_rng(seed),
+                                        truncation_as_termination=self.args.truncation_as_termination)
                     estimates = frozen_estimator_gradients(snapshot, batch, return_stats_before,
                                                            type(learner).__name__)
                     for version, vectors in estimates.items():

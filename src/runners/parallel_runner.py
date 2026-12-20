@@ -3,7 +3,7 @@ from functools import partial
 import numpy as np
 
 from components.episode_buffer import EpisodeBatch
-from .env_execution import SubprocessBackend
+from .env_execution import SubprocessBackend, episode_end
 from .neural_warmup import warmup_actions
 
 
@@ -133,11 +133,11 @@ class ParallelRunner:
             positions = []
             rows = zip(active, step.rewards, step.terminated, step.truncated, step.infos, strict=True)
             for pos, (idx, reward, terminated, truncated, info) in enumerate(rows):
-                episode_done = terminated or truncated
-                post_transition_data["reward"].append((reward,))
-                post_transition_data["terminated"].append(
-                    (episode_done if self.args.truncation_as_termination else terminated,)
+                episode_done, terminal = episode_end(
+                    terminated, truncated, info, self.args.truncation_as_termination
                 )
+                post_transition_data["reward"].append((reward,))
+                post_transition_data["terminated"].append((terminal,))
                 episode_returns[idx] += reward
                 episode_lengths[idx] += 1
                 if episode_done:

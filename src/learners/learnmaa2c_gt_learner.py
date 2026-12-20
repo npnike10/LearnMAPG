@@ -8,16 +8,9 @@ from utils.tabular_evaluation import tabular_policy
 from utils.dynamics_adapters import build_dynamics_adapter
 from utils.learnability_pbrs import LearnabilityPotentialSolver
 from utils.reward_oracles import build_reward_oracle
+from utils.rl_utils import build_masks
 
 from .actor_critic_learner import ActorCriticLearner
-
-
-def transition_mask(batch):
-    """Use exactly the legacy MAA2C/DRMAA2C training mask."""
-    mask = batch["filled"][:, :-1].float()
-    terminated = batch["terminated"][:, :-1].float()
-    mask[:, 1:] = mask[:, 1:] * (1 - terminated[:, :-1])
-    return mask
 
 
 class LearnMAA2CGTLearner(ActorCriticLearner):
@@ -77,9 +70,7 @@ class LearnMAA2CGTLearner(ActorCriticLearner):
     def _shaped_rewards(self, batch, mask):
         """Use raw rewards plus exact model-expected successor potentials."""
         rewards = batch["reward"][:, :-1]
-        # Filtering is for safe PBRS lookup only; do not alter the legacy loss mask.
-        valid = (mask.squeeze(-1).bool()
-                 & batch["filled"][:, 1:].squeeze(-1).bool())
+        valid = mask.squeeze(-1).bool()
         current = self.adapter.states_to_indices(batch["state"][:, :-1][valid])
         rows = self.adapter.state_actions_to_row_indices(
             current, batch["actions"][:, :-1][valid].squeeze(-1)
@@ -95,7 +86,7 @@ class LearnMAA2CGTLearner(ActorCriticLearner):
 
     def train(self, batch, t_env, episode_num):
         self._pg_diagnostics.begin_update(self, batch, t_env)
-        mask = transition_mask(batch)
+        mask, bootstrap_mask = build_masks(batch)
         if mask.sum() == 0:
             self.logger.log_stat("Mask_Sum_Zero", 1, t_env)
             self.logger.console_logger.error(f"LearnMAA2C-GT: mask.sum() == 0 at t_env {t_env}")
@@ -111,7 +102,7 @@ class LearnMAA2CGTLearner(ActorCriticLearner):
         pi = th.stack([self.mac.forward(batch, t=t)
                        for t in range(batch.max_seq_length - 1)], dim=1)
         advantages, stats = self.train_critic_sequential(
-            self.critic, self.target_critic, batch, rewards, critic_mask
+            self.critic, self.target_critic, batch, rewards, critic_mask, bootstrap_mask.expand_as(critic_mask)
         )
         advantages = advantages.detach()
         pi_for_loss = pi.clone()

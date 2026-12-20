@@ -48,6 +48,14 @@ def setup_runner(args, mac):
     return runner
 
 
+def stationary_policy(args):
+    def select(batch, bs, **kwargs):
+        return torch.zeros(len(bs), args.n_agents, dtype=torch.long)
+
+    return SimpleNamespace(init_hidden=lambda batch_size: None, select_actions=select,
+                           action_selector=None)
+
+
 def test_staggered_subprocess_episodes():
     args = config("maa2c", "StageGateMMDP-v0", size=3, limit=4, n_agents=2)
     calls = []
@@ -81,6 +89,48 @@ def test_staggered_subprocess_episodes():
             worker.join(timeout=5)
 
 
+@pytest.mark.parametrize("key,horizon", [
+    ("lbforaging:Foraging-2s-9x9-3p-2f-coop-v3", 50),
+    ("rware:rware-tiny-4ag-v2", 500),
+])
+@pytest.mark.parametrize("external_limit", [True, False])
+def test_simulator_deadline_and_earlier_gymma_cutoff(key, horizon, external_limit):
+    pytest.importorskip(key.split(":")[0])
+    limit = 2 if external_limit else horizon
+    args = config("maa2c", key, size=1, limit=limit)
+
+    runner = setup_runner(args, stationary_policy(args))
+    try:
+        batch = runner.run()
+        assert runner.t_env == limit
+        assert batch["filled"].sum() == limit + 1
+        assert not batch["terminated"][:, :limit - 1].any()
+        assert bool(batch["terminated"][0, limit - 1, 0]) == (not external_limit)
+    finally:
+        runner.close_env()
+        for worker in runner.ps:
+            worker.join(timeout=5)
+
+
+@pytest.mark.parametrize("backend", ["subprocess", "vmas"])
+@pytest.mark.parametrize("as_terminal", [True, False])
+def test_time_limit_option_only_changes_vmas_replay(backend, as_terminal):
+    pytest.importorskip("vmas")
+    args = config("maa2c", "vmas-simple_spread", limit=1)
+    args.parallel_backend = backend
+    args.truncation_as_termination = as_terminal
+    runner = setup_runner(args, stationary_policy(args))
+    try:
+        batch = runner.run()
+        assert runner.t_env == 2 and batch["filled"].all()
+        assert batch["terminated"][:, 0, 0].tolist() == [as_terminal] * 2
+        assert not batch["terminated"][:, 1].any()
+    finally:
+        runner.close_env()
+        for worker in runner.ps:
+            worker.join(timeout=5)
+
+
 @pytest.mark.parametrize("algorithm", ["mappo", "maa2c", "drmappo"])
 @pytest.mark.parametrize("backend", ["subprocess", "vmas"])
 def test_sampled_evaluation_and_checkpoint(algorithm, backend, monkeypatch, tmp_path):
@@ -108,8 +158,8 @@ def test_sampled_evaluation_and_checkpoint(algorithm, backend, monkeypatch, tmp_
         policies.append([p.detach().clone() for p in self.mac.parameters()])
         batch = rollout(self, test_mode)
         calls.append((test_mode, self.t_env, batch["obs"][:, 0].clone()))
-        # Gymma's outer TimeLimit does not set info["episode_limit"] for VMAS.
-        assert batch["terminated"].squeeze(-1).tolist() == [[0, 0, 1, 0]] * 2
+        # The outer VMAS time limit ends collection without making the state terminal.
+        assert not batch["terminated"].any()
         assert batch["filled"].all()
         return batch
 

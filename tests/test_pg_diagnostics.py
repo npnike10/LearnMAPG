@@ -20,6 +20,7 @@ from utils.pg_diagnostics import (
     model_batch, preserve_rng,
 )
 from utils.reward_oracles.stage_gate_mmdp import StageGateMMDPRewardOracle
+from utils.rl_utils import build_masks
 from utils.tabular_evaluation import exact_task_gradient, tabular_policy
 from test_learnmaa2c_gt import arguments, replay_scheme, TinyModel, TinyOracle, Logger
 
@@ -107,7 +108,8 @@ def test_exact_reference_reduced_and_full_action_models_agree():
 
 
 @pytest.mark.parametrize("horizon", [2, 3, 5])
-def test_stagegate_model_batches_match_real_wrapper(horizon):
+@pytest.mark.parametrize("as_terminal", [False, True])
+def test_stagegate_model_batches_match_real_wrapper(horizon, as_terminal):
     args = settings()
     args.env_args["time_limit"] = horizon
     adapter = StageGateMMDPDynamicsAdapter(args)
@@ -115,7 +117,8 @@ def test_stagegate_model_batches_match_real_wrapper(horizon):
     # Each agent selects its own index, deterministically advancing every stage.
     policy = np.broadcast_to(np.eye(3), (3, 3, 3))
     batch = model_batch(adapter, oracle, adapter.get_diagnostic_spec(), policy, 2,
-                        replay_scheme(3), "cpu", np.random.default_rng(3))
+                        replay_scheme(3), "cpu", np.random.default_rng(3),
+                        truncation_as_termination=as_terminal)
     env = GymmaWrapper(key="StageGateMMDP-v0", time_limit=horizon, pretrained_wrapper=None,
                        seed=7, common_reward=True, reward_scalarisation="sum", n_agents=3)
     try:
@@ -127,7 +130,7 @@ def test_stagegate_model_batches_match_real_wrapper(horizon):
             np.testing.assert_array_equal(batch["avail_actions"][0, t].numpy(), env.get_avail_actions())
             _, reward, term, trunc, info = env.step(batch["actions"][0, t, :, 0].numpy())
             assert batch["reward"][0, t, 0] == reward
-            assert bool(batch["terminated"][0, t, 0]) == (bool(term or trunc) and not info["episode_limit"])
+            assert bool(batch["terminated"][0, t, 0]) == bool(term or (trunc and as_terminal))
         np.testing.assert_array_equal(batch["state"][0, length].numpy(), env.get_state())
         assert batch["filled"].sum() == 2 * (length + 1)
     finally:
@@ -167,8 +170,7 @@ def test_frozen_actual_gradient_matches_training_advantages_and_denominator(monk
     rewards = batch["reward"][:, :-1]
     learner.rew_ms.update(rewards)
     rewards = (rewards - learner.rew_ms.mean) / th.sqrt(learner.rew_ms.var)
-    mask = batch["filled"][:, :-1].float()
-    mask[:, 1:] *= 1 - batch["terminated"][:, :-1][:, :-1].float()
+    mask, bootstrap = build_masks(batch)
     mask = mask.repeat(1, 1, 3)
     captured = {}
     learner._pg_diagnostics.pending = True
@@ -182,8 +184,10 @@ def test_frozen_actual_gradient_matches_training_advantages_and_denominator(monk
 
     monkeypatch.setattr(learner._pg_diagnostics, "capture_and_run", capture)
     before_critic = copy.deepcopy(learner.critic.state_dict())
-    advantages, _ = learner.train_critic_sequential(learner.critic, learner.target_critic,
-                                                   batch, rewards.expand(-1, -1, 3), mask)
+    advantages, _ = learner.train_critic_sequential(
+        learner.critic, learner.target_critic, batch, rewards.expand(-1, -1, 3),
+        mask, bootstrap.expand_as(mask),
+    )
     snapshot = captured["snapshot"]
     assert captured["before"].count < snapshot.ret_ms.count
     for key, value in before_critic.items():

@@ -11,10 +11,12 @@ import torch
 from components.episode_buffer import EpisodeBatch
 from controllers.mappo_gt_controller import GroundTruthMAPPOMAC
 from envs.gymma import GymmaWrapper
+from learners.drmaa2c_gt_learner import DRMAA2CGTLearner
 from learners.mappo_gt_learner import DRMAPPOGTLearner, MarginalMAPPOGTLearner
 from learners.ppo_learner import PPOLearner
 from main_marginal_rware import MarginalRwarePPO
 from test_learnmaa2c_gt import arguments, Logger, replay_scheme
+from utils.rl_utils import build_masks
 
 CASES = json.loads(Path(__file__).with_name("fixtures").joinpath("marginal_reward_replays.json").read_text())
 
@@ -28,7 +30,7 @@ def test_native_rewards_reach_critic(case, difference, monkeypatch):
     a = 5 if warehouse else 6
     env = GymmaWrapper(key=key, time_limit=500 if warehouse else 50, seed=case["seed"],
                        pretrained_wrapper=None, common_reward=True, reward_scalarisation="sum",
-                       neural_reward_context=warehouse)
+                       neural_reward_context=warehouse or difference)
     env.reset(seed=case["seed"])
     for count, active in case["prefix"]:
         joint = np.zeros(n, dtype=int)
@@ -73,10 +75,9 @@ def test_native_rewards_reach_critic(case, difference, monkeypatch):
 
     scheme = replay_scheme(n)
     scheme.update(avail_actions=dict(vshape=a, group="agents"), behavior_probs=dict(vshape=a, group="agents"))
-    if warehouse:
-        context = {"reward_oracle_context": env.get_reward_oracle_context()}
-    else:
-        context = env.get_lbf_ground_truth_state()
+    context = {} if warehouse else env.get_lbf_ground_truth_state()
+    if warehouse or difference:
+        context["reward_oracle_context"] = env.get_reward_oracle_context()
     for k, v in context.items():
         scheme[k] = dict(vshape=v.shape, dtype=torch.as_tensor(v).dtype)
     args = arguments(n=n, n_actions=a, env_args={"key": key}, epochs=4, eps_clip=.05,
@@ -97,18 +98,25 @@ def test_native_rewards_reach_critic(case, difference, monkeypatch):
     cls = MarginalRwarePPO if warehouse else MarginalMAPPOGTLearner
     if difference:
         cls = DRMAPPOGTLearner
+        # Check the same counterfactuals against the simulator for DRMAA2C-GT.
+        ac = DRMAA2CGTLearner(mac, scheme, Logger(), args)
+        table = ac._counterfactual_rewards(batch, batch["actions"][:, :-1], build_masks(batch)[0])
+        taken = table.gather(-1, batch["actions"][:, :-1]).squeeze(-1)
+        baseline = (table * batch["behavior_probs"][:, :-1]).sum(-1)
+        torch.testing.assert_close((taken - baseline)[:, 0], torch.tensor(expected).float(),
+                                   atol=1e-6, rtol=1e-6)
     learner = cls(mac, scheme, Logger(), args)
     original = PPOLearner.train_critic_sequential
     epochs = []
 
-    def check(self, critic, target, episode, actual, mask):
+    def check(self, critic, target, episode, actual, mask, bootstrap_mask):
         ref = torch.tensor(expected).float()
         if self.args.standardise_rewards:
             ref = (ref if difference else ref - self.rew_ms.mean) / self.rew_ms.var.sqrt()
         torch.testing.assert_close(actual[:, 0], ref, atol=1e-6, rtol=1e-6)
         assert not actual.requires_grad
         epochs.append(1)
-        return original(self, critic, target, episode, actual, mask)
+        return original(self, critic, target, episode, actual, mask, bootstrap_mask)
 
     monkeypatch.setattr(PPOLearner, "train_critic_sequential", check)
     learner.train(batch, 500, 0)

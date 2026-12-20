@@ -62,11 +62,11 @@ def test_agent_targets_across_ppo_epochs(task, side, positions, levels, monkeypa
     learner = MarginalMAPPOGTLearner(GroundTruthMAPPOMAC(scheme, groups, args), scheme, Logger(), args)
     original = PPOLearner.train_critic_sequential
     observed = []
-    def check(self, critic, target, episode, rewards, mask):
+    def check(self, critic, target, episode, rewards, mask, bootstrap_mask):
         torch.testing.assert_close(rewards[:, 0], (expected - self.rew_ms.mean) / self.rew_ms.var.sqrt())
         assert not rewards.requires_grad
         observed.append(rewards.clone())
-        return original(self, critic, target, episode, rewards, mask)
+        return original(self, critic, target, episode, rewards, mask, bootstrap_mask)
     monkeypatch.setattr(PPOLearner, "train_critic_sequential", check)
     torch.testing.assert_close(learner.old_mac.forward(batch, 0), batch["behavior_probs"][:, 0])
     learner.train(batch, 1, 0)

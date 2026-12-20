@@ -199,13 +199,14 @@ def test_oracle_reaches_every_critic_epoch_after_early_finish(preset, monkeypatc
         expected[active, t] = reference[active].float()
         return oracle_step(self, active, actions, fields, probabilities, method)
 
-    def critic(self, current, target, batch, rewards, mask):
+    def critic(self, current, target, batch, rewards, mask, bootstrap_mask):
         # Check inputs before each real optimizer step, including reuse of
         # the collection policy and the baseline's running team statistics.
         torch.testing.assert_close(batch["reward"][:, :-1], team)
         torch.testing.assert_close(batch["collected_gt_reward"][:, :-1], expected)
         assert not batch["collected_gt_reward"][:, -1].any()
         assert mask[:, :, 0].tolist() == [[1, 0], [1, 1]]
+        assert bootstrap_mask[:, :, 0].tolist() == [[0, 0], [1, 1]]
         for t in range(2):
             torch.testing.assert_close(self.old_mac.forward(batch, t), batch["behavior_probs"][:, t])
         stats = RunningMeanStd(shape=(1,))
@@ -213,7 +214,7 @@ def test_oracle_reaches_every_critic_epoch_after_early_finish(preset, monkeypatc
         centered = expected - stats.mean if preset == "marginal_mappo_gt_vmas" else expected
         torch.testing.assert_close(rewards, centered / stats.var.sqrt(), atol=2e-6, rtol=1e-6)
         critic_calls.append(1)
-        return critic_step(self, current, target, batch, rewards, mask)
+        return critic_step(self, current, target, batch, rewards, mask, bootstrap_mask)
 
     monkeypatch.setattr(VMASBackend, "reset", start)
     monkeypatch.setattr(VMASBackend, "step_with_oracle", collect)
