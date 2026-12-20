@@ -50,6 +50,7 @@ class MarginalMAPPOGTLearner(_GroundTruthMAPPOLearner):
         "Foraging-20x20-3p-5f-v3": 3,
         "Foraging-20x20-5p-5f-v3": 5,
         "Foraging-2s-11x11-3p-2f-coop-v3": 3,
+        "Foraging-8s-25x25-8p-5f-v3": 8,
         "Foraging-9s-35x35-16p-10f-v3": 16,
         "Foraging-7s-30x30-7p-4f-v3": 7,
         "Foraging-7s-20x20-5p-3f-v3": 5,
