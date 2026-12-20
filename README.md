@@ -222,6 +222,11 @@ VMAS:
 python src/main.py --config=qmix --env-config=gymma with env_args.time_limit=150 env_args.key="vmas-balance"
 ```
 
+For a single native VMAS batch, use `runner=parallel parallel_backend=vmas`.
+The [native VMAS guide](docs/VMAS.md) covers setup, reset and collision
+differences, episode handling, and verification. Subprocess execution remains
+the default for the parallel runner.
+
 ## Registering and Running Experiments in Custom Environments
 
 EPyMARL supports environments that have been registered with Gymnasium. If you would like to use any other Gymnasium environment, you can do so by using the `gymma` environment with the `env_args.key` argument being provided with the registration ID of the environment. Environments can either provide a single scalar reward to run common reward experiments (`common_reward=True`), or should provide one environment per agent to run experiments with individual rewards (`common_reward=False`) or with common rewards using some reward scalarisation (see [documentation](#support-for-training-in-environments-with-individual-rewards-for-all-agents) for more details). 
