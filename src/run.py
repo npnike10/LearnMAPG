@@ -90,9 +90,14 @@ def run(_run, _config, _log):
     # os._exit(os.EX_OK)
 
 
-def evaluate_sequential(args, runner):
-    for _ in range(args.test_nepisode):
+def _run_evaluation_batches(args, runner):
+    """Each runner call completes one batch of episodes."""
+    for _ in range(max(1, args.test_nepisode // runner.batch_size)):
         runner.run(test_mode=True)
+
+
+def evaluate_sequential(args, runner):
+    _run_evaluation_batches(args, runner)
 
     if args.save_replay:
         runner.save_replay()
@@ -255,8 +260,7 @@ def _run_sequential(args, logger, resources):
     logger.console_logger.info("Beginning training for {} timesteps".format(args.t_max))
 
     if getattr(args, "test_initial", False) and runner.t_env == 0:
-        for _ in range(max(1, args.test_nepisode // runner.batch_size)):
-            runner.run(test_mode=True)
+        _run_evaluation_batches(args, runner)
         last_test_T = 0
 
     while runner.t_env <= args.t_max:
@@ -277,7 +281,6 @@ def _run_sequential(args, logger, resources):
             learner.train(episode_sample, runner.t_env, episode)
 
         # Execute test runs once in a while
-        n_test_runs = max(1, args.test_nepisode // runner.batch_size)
         if (runner.t_env - last_test_T) / args.test_interval >= 1.0:
             logger.console_logger.info(
                 "t_env: {} / {}".format(runner.t_env, args.t_max)
@@ -291,8 +294,7 @@ def _run_sequential(args, logger, resources):
             last_time = time.time()
 
             last_test_T = runner.t_env
-            for _ in range(n_test_runs):
-                runner.run(test_mode=True)
+            _run_evaluation_batches(args, runner)
 
         if args.save_model and (
             runner.t_env - model_save_time >= args.save_model_interval
@@ -330,8 +332,7 @@ def _run_sequential(args, logger, resources):
     if getattr(args, "test_final", False):
         logger.log_stat("training_elapsed_seconds", time.time() - start_time, runner.t_env)
     if getattr(args, "test_final", False) and last_test_T != runner.t_env:
-        for _ in range(max(1, args.test_nepisode // runner.batch_size)):
-            runner.run(test_mode=True)
+        _run_evaluation_batches(args, runner)
 
     runner.close_env()
     logger.console_logger.info("Finished Training")

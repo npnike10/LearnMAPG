@@ -1,8 +1,9 @@
-"""Contracts captured on the original subprocess ParallelRunner."""
+"""Parallel collection, evaluation, and checkpoint contracts."""
 
 import logging
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock, call
 
 import pytest
 import torch
@@ -10,7 +11,7 @@ import yaml
 
 from components.action_selectors import SoftPoliciesSelector
 from components.transforms import OneHot
-from run import run_sequential
+from run import evaluate_sequential, run_sequential
 from runners.parallel_runner import ParallelRunner
 from utils.logging import Logger
 
@@ -125,21 +126,33 @@ def test_sampled_evaluation_and_checkpoint(algorithm, backend, monkeypatch, tmp_
         assert len(logger.stats["rewards_r_loss"]) == 1
     assert not torch.equal(calls[1][2], calls[2][2])
 
-    # Checkpoint evaluation starts a fresh environment and runs test_nepisode
-    # whole batches, unlike periodic evaluation's test_nepisode episodes.
+    # Checkpoint evaluation starts a fresh environment with the same episode
+    # budget as periodic evaluation. Both should produce one aggregate.
     args.checkpoint_path = str(tmp_path / "models/test")
     args.evaluate = True
     logger = Logger(logging.getLogger(__name__))
     samples.clear()
     run_sequential(args, logger)
-    assert [(test, t) for test, t, _ in calls[3:]] == [(True, 6)] * 4
-    assert len(samples) == 16 and any(samples)
+    assert [(test, t) for test, t, _ in calls[3:]] == [(True, 6), (True, 6)]
+    assert len(samples) == 8 and any(samples)
     assert torch.equal(calls[0][2], calls[3][2])
     for loaded in policies[3:]:
         torch.testing.assert_close(loaded, policies[1], rtol=0, atol=0)
-    assert logger.stats["test_ep_length_mean"] == [(6, 3)] * 2
-    assert len(logger.stats["test_return_mean"]) == 2
+    assert logger.stats["test_ep_length_mean"] == [(6, 3)]
+    assert len(logger.stats["test_return_mean"]) == 1
     assert not logger.stats["pg_loss"]
+
+
+@pytest.mark.parametrize("batch_size", [1, 10, 20])
+@pytest.mark.parametrize("save_replay", [False, True])
+def test_checkpoint_budget_counts_episodes(batch_size, save_replay):
+    args = SimpleNamespace(test_nepisode=100, save_replay=save_replay)
+    runner = Mock(batch_size=batch_size)
+    evaluate_sequential(args, runner)
+    expected = [call.run(test_mode=True)] * (100 // batch_size)
+    if save_replay:
+        expected.append(call.save_replay())
+    assert runner.mock_calls == expected + [call.close_env()]
 
 
 def test_explicit_backend_requires_parallel_runner():

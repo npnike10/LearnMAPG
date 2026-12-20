@@ -113,17 +113,18 @@ NumPy and PyTorch streams remain separate.
 ## Evaluation and verification
 
 MAPPO, MAA2C and DRMAPPO use the `soft_policies` selector, which samples
-categorical actions even with `test_greedy=True`. Training-time evaluation
-uses the configured episode count rounded down to whole batches, with at
-least one batch. Evaluation never advances `t_env`.
+categorical actions even with `test_greedy=True`. Evaluation never advances
+`t_env`.
 
-When loading a checkpoint with `evaluate=True` or `save_replay=True`, the
-shared EPyMARL loop starts a fresh simulator stream and runs the adjusted
-`test_nepisode` **batches**. With 20 worlds and `test_nepisode=100`, this
-evaluates 2,000 episodes and logs 20 separate 100-episode means at the same
-training step. The project's W&B logger sends only the last mean. This
-applies to both parallel backends. Periodic evaluation during training
-uses 100 episodes in this example, including when resuming training.
+Training and checkpoint evaluation both count `test_nepisode` in episodes.
+For an exact budget, use a multiple of `batch_size_run`. EPyMARL rounds down
+to whole batches with a minimum of one batch. For example, 100 episodes take
+10 calls with 10 worlds or 5 calls with 20 worlds.
+
+Loading a checkpoint with `evaluate=True` or `save_replay=True` starts a fresh
+simulator stream. Earlier versions ran `test_nepisode` whole batches in this
+path, logging several means at the same training step. The corrected loop
+uses the same budget as periodic evaluation for both parallel backends.
 
 Run the focused tests from the repository root.
 
