@@ -29,6 +29,7 @@ class VMASBackend:
             raise ValueError("parallel_backend=vmas requires Gymma with a vmas-<scenario> key")
         scenario = gymnasium.spec(key).kwargs["env_name"]
         self.batch_size = args.batch_size_run
+        self.all_rows = list(range(self.batch_size))
         self.device = args.device
         self.limit = options.pop("time_limit")
         seed = options.pop("seed")
@@ -88,7 +89,9 @@ class VMASBackend:
         padded = []
         for space, observation in zip(self.env.observation_space, observations):
             flat = _flatten(space, observation)
-            padded.append(torch.nn.functional.pad(flat, (0, self.width - flat.shape[1])))
+            if flat.shape[1] < self.width:
+                flat = torch.nn.functional.pad(flat, (0, self.width - flat.shape[1]))
+            padded.append(flat)
         obs = torch.stack(padded, dim=1)[rows].to(self.device)
         return {
             "obs": obs,
@@ -107,25 +110,34 @@ class VMASBackend:
     def step(self, active, actions, fields):
         # Discrete VMAS spaces are zero-based. Completed worlds must still
         # advance, but their sampled final actions never reach the simulator.
-        joint = torch.zeros(self.batch_size, self.env.n_agents, dtype=torch.long)
-        joint[active] = actions.cpu()
+        # The common case needs no gather or scatter.
+        if active == self.all_rows:
+            rows = slice(None)
+            joint = actions.to(device="cpu", dtype=torch.long)
+        else:
+            rows = active
+            joint = torch.zeros(self.batch_size, self.env.n_agents, dtype=torch.long)
+            joint[rows] = actions.cpu()
         with self._simulator_rng():
             obs, rewards, terminated, truncated, infos = self.env.step(list(joint.split(1, dim=1)))
 
         self.elapsed += 1
         # Match outer Gymma TimeLimit: VMAS info has no episode_limit key.
-        done = (terminated | truncated | (self.elapsed >= self.limit))[active].tolist()
+        done = (terminated | truncated | (self.elapsed >= self.limit))[rows].tolist()
         if self.aggregate:
             # Gymnasium converts agent rewards to Python floats before summation.
             reward = self.aggregate([r.double() for r in rewards])
         else:
             reward = torch.stack(rewards, dim=1)
-        metrics = compress_info({agent.name: info for agent, info in zip(self.env.agents, infos)})
+        # Only final info contributes to ParallelRunner's statistics.
+        final_infos = [{} for _ in active]
+        if any(done):
+            metrics = compress_info({agent.name: info for agent, info in zip(self.env.agents, infos)})
+            for pos, idx in enumerate(active):
+                if done[pos]:
+                    final_infos[pos] = {key: value[idx].numpy() for key, value in metrics.items()}
         return EnvStep(
-            self._observations(obs, active),
-            reward[active].tolist(),
-            done,
-            [{key: value[i].numpy() for key, value in metrics.items()} for i in active],
+            self._observations(obs, rows), reward[rows].tolist(), done, final_infos,
         )
 
     def render(self):

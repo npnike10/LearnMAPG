@@ -90,7 +90,7 @@ class ParallelRunner:
         self.mac.init_hidden(batch_size=self.batch_size)
         selected = list(range(self.batch_size))
         active = selected
-        positions = slice(None)
+        positions = []
         final_env_infos = []
 
         while selected:
@@ -99,6 +99,9 @@ class ParallelRunner:
             actions = self.mac.select_actions(
                 self.batch, t_ep=self.t, t_env=self.t_env, bs=selected, test_mode=test_mode,
             )
+            # No gather is needed when all sampled rows continue.
+            if len(selected) == len(active):
+                positions = slice(None)
             if "warmup_transition" in self.scheme and active:
                 chosen, warmup = warmup_actions(
                     actions[positions], self.batch["avail_actions"][active, self.t],
