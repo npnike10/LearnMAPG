@@ -224,6 +224,8 @@ python src/main.py --config=qmix --env-config=gymma with env_args.time_limit=150
 
 For native VMAS batching, use `--config=mappo_vmas`, `--config=maa2c_vmas`,
 or `--config=drmappo_vmas` with `--env-config=gymma` and a VMAS task key.
+For ground-truth MAPPO rewards on Dispersion, Dropout and VMAS MPE tasks,
+use `--config=marginal_mappo_gt_vmas` or `--config=drmappo_gt_vmas`.
 The [native VMAS guide](docs/VMAS.md) covers rollout sizes, reset and collision
 differences, episode handling, and verification. The generic parallel runner
 defaults to subprocess execution.

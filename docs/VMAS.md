@@ -29,6 +29,74 @@ execution with one world by default. Increasing `batch_size_run` collects
 more episodes before each replay update. This changes the number of updates
 per environment step and how often the policy is refreshed.
 
+## Ground-truth MAPPO rewards
+
+For a fresh comparison, use the same `src/main.py` command for each method
+and change only `--config`. Keep the task options, horizon, seed, reward
+aggregation, evaluation schedule and any tuned MAPPO overrides identical.
+
+| Preset | Reward supplied to each agent's critic |
+| --- | --- |
+| `marginal_mappo_gt_vmas` | Keep that agent's action and average the team reward over the other agents' policies. |
+| `mappo_vmas` | Use the team reward directly. |
+| `drmappo_gt_vmas` | Subtract the expected team reward when only that agent's action varies. |
+
+```sh
+python src/main.py --config=marginal_mappo_gt_vmas --env-config=gymma with \
+  env_args.key=vmas-dispersion env_args.time_limit=50 use_cuda=False seed=42
+```
+
+Both GT presets use the native backend, the masked categorical policy
+recorded at collection and the existing MAPPO-GT learner update. Each
+transition stores its team reward and the per-agent training rewards.
+PPO updates the running team statistics once per batch. With reward
+standardisation enabled, it divides both variants by the team standard
+deviation and subtracts the team mean before scaling only for marginal
+rewards. All epochs use the same collected rewards. Training returns,
+periodic evaluation and checkpoint evaluation use the original team
+reward. Evaluation skips all counterfactual calculations.
+
+The supported VMAS 1.5.2 keys have the prefix `vmas-` followed by
+`dispersion`, `dropout`, `simple`, `simple_adversary`, `simple_crypto`,
+`simple_push`, `simple_reference`, `simple_speaker_listener`, `simple_spread`,
+`simple_tag` or `simple_world_comm`. The default aggregation sums **all**
+native agent rewards. This includes repeated shared rewards and, on mixed
+tasks, rewards for opposing roles. All policy-controlled roles optimize
+that common objective. Check that this is the desired experiment before
+comparing results with competitive benchmarks.
+
+Use these presets for new runs. The older `experiments/vmas_gt/train.py`
+launcher uses a previous runner interface. Keep historical jobs on their
+original revision. Study-specific resets, reward scales, scenario overrides
+and tuning do not automatically carry over to the new presets.
+
+### Cost and verification
+
+GT training keeps one live rollout environment. It also creates a reference
+environment of a different size to identify per-world tensors. Temporary
+copies of the pre-action state run native counterfactuals without advancing
+the live simulator or its random stream. Each step checks the oracle's
+executed team reward against the live reward.
+
+Difference rewards vary one action at a time. Marginal rewards can require
+exponentially many joint actions. The oracle combines equal food-contact
+patterns in Dispersion and equivalent adversary contacts in World Comm.
+For Dropout and Simple Spread it integrates success probabilities, effort,
+nearest distances and collisions using positions and actions from VMAS.
+These expectations use the complete policy distribution. Floating-point
+rounding can differ from enumerating native float32 sums, especially for
+larger teams in Simple Spread. Tasks such as Simple Tag still require
+enumerating teammate actions. Check throughput before increasing team size.
+
+To add a scenario, validate its one-step rewards against public VMAS on
+the original batch size before adding it to `SUPPORTED` in
+[`vmas.py`](../src/utils/reward_oracles/vmas.py). Check that copying or
+regrouping worlds preserves reward-relevant randomness and collision
+behavior. Check both conditional expectations, including contacts, masked
+actions and any task options used in the experiment. Verify the actual
+critic inputs and team evaluation with the intended aggregation.
+Unsupported GT scenarios raise an error during training.
+
 ## Simulator contract
 
 The reference is public VMAS 1.5.2 on CPU, tested with Python 3.12.8, PyTorch
@@ -44,8 +112,8 @@ both paths. Recheck the simulator tests before changing versions.
   including repeated shared rewards. Individual rewards retain agent order.
 * The simulator runs on CPU. The batch goes to EPyMARL's configured device.
   CUDA policy execution and rendering were not verified. Continuous or
-  multidiscrete actions, simulator gradients, pretrained wrappers, reward
-  oracle contexts and simulator wrapper overrides are unsupported. Gymma
+  multidiscrete actions, simulator gradients, pretrained wrappers, neural
+  reward contexts and simulator wrapper overrides are unsupported. Gymma
   replay saving is a no-op on both paths.
 * Pass scenario options through `env_args`. Use `env_args.time_limit` for the
   Gymma horizon. VMAS's own `max_steps` can end a rollout earlier. The runner
@@ -114,7 +182,10 @@ NumPy and PyTorch streams remain separate.
 
 MAPPO, MAA2C and DRMAPPO use the `soft_policies` selector, which samples
 categorical actions even with `test_greedy=True`. Evaluation never advances
-`t_env`.
+`t_env`. It does consume simulator and action draws. Keep the same evaluation
+schedule across methods. The VMAS presets leave `test_initial=False`.
+With initial evaluation enabled, the shared training log timer can report
+the first test batch early and mix later scores across policy versions.
 
 Training and checkpoint evaluation both count `test_nepisode` in episodes.
 For an exact budget, use a multiple of `batch_size_run`. EPyMARL rounds down
@@ -130,7 +201,7 @@ Run the focused tests from the repository root.
 
 ```sh
 OMP_NUM_THREADS=1 python -m pytest -q tests/test_parallel_runner.py \
-  tests/test_vectorized_vmas.py tests/test_vmas_learning.py
+  tests/test_vectorized_vmas.py tests/test_vmas_learning.py tests/test_vmas_gt.py
 ```
 
 The direct simulator checks cover complete joint actions, padding, rewards,
