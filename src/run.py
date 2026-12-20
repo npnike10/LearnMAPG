@@ -117,6 +117,9 @@ def _run_sequential(args, logger, resources):
         if oracle_name == "rware":
             args.env_args["neural_reward_context"] = True
 
+    if getattr(args, "parallel_backend", "subprocess") != "subprocess" and args.runner != "parallel":
+        raise ValueError("A custom parallel_backend requires runner=parallel")
+
     # Init runner so we can get env info
     runner = r_REGISTRY[args.runner](args=args, logger=logger)
 

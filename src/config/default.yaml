@@ -2,6 +2,7 @@
 
 # --- pymarl options ---
 runner: "episode" # Runs 1 env for an episode
+parallel_backend: "subprocess" # Set to "vmas" for native batches with runner=parallel and Gymma
 mac: "basic_mac" # Basic controller
 env: "sc2" # Environment name
 common_reward: True  # Run experiment with common reward setup

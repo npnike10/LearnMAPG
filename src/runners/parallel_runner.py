@@ -15,8 +15,16 @@ class ParallelRunner:
         self.logger = logger
         self.batch_size = self.args.batch_size_run
 
-        self.backend = SubprocessBackend(args)
-        self.ps = self.backend.ps
+        backend = getattr(args, "parallel_backend", "subprocess")
+        if backend == "subprocess":
+            self.backend = SubprocessBackend(args)
+        elif backend == "vmas":
+            from .vmas_backend import VMASBackend
+
+            self.backend = VMASBackend(args)
+        else:
+            raise ValueError(f"Unknown parallel_backend: {backend}")
+        self.ps = getattr(self.backend, "ps", [])
         self.env_info = self.backend.env_info
         self.episode_limit = self.env_info["episode_limit"]
 

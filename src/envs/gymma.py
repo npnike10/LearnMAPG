@@ -26,6 +26,18 @@ except ImportError:
     )
 
 
+def reward_aggregation(method):
+    if method == "sum":
+        return sum
+    if method == "mean":
+        return lambda rewards: sum(rewards) / len(rewards)
+    raise ValueError(f"Invalid reward_scalarisation: {method} (only support 'sum' or 'mean')")
+
+
+def action_mask(count, maximum):
+    return [1] * count + [0] * (maximum - count)
+
+
 class GymmaWrapper(MultiAgentEnv):
     def __init__(
         self,
@@ -68,14 +80,7 @@ class GymmaWrapper(MultiAgentEnv):
 
         self.common_reward = common_reward
         if self.common_reward:
-            if reward_scalarisation == "sum":
-                self.reward_agg_fn = lambda rewards: sum(rewards)
-            elif reward_scalarisation == "mean":
-                self.reward_agg_fn = lambda rewards: sum(rewards) / len(rewards)
-            else:
-                raise ValueError(
-                    f"Invalid reward_scalarisation: {reward_scalarisation} (only support 'sum' or 'mean')"
-                )
+            self.reward_agg_fn = reward_aggregation(reward_scalarisation)
         self._is_micro_lbf = key.split(":")[-1] == "Foraging-micro-4x4-2p-1f-coop-v3"
         self._is_lbf = "Foraging" in key
         self.neural_reward_spec = None
@@ -184,9 +189,7 @@ class GymmaWrapper(MultiAgentEnv):
 
     def get_avail_agent_actions(self, agent_id):
         """Returns the available actions for agent_id"""
-        valid = flatdim(self._env.action_space[agent_id]) * [1]
-        invalid = [0] * (self.longest_action_space.n - len(valid))
-        return valid + invalid
+        return action_mask(flatdim(self._env.action_space[agent_id]), self.longest_action_space.n)
 
     def get_total_actions(self):
         """Returns the total number of actions an agent could ever take"""
