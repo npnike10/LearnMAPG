@@ -1,20 +1,33 @@
 # Native VMAS batches in ParallelRunner
 
-Use `parallel_backend=vmas` with `runner=parallel` and a registered Gymma
-`vmas-<scenario>` key. For example, this runs MAPPO on CPU with its configured
-rollout size.
+Use `--config=mappo_vmas`, `--config=maa2c_vmas`, or `--config=drmappo_vmas`
+with Gymma and a registered `vmas-<scenario>` key. Each preset selects native
+execution and keeps the corresponding algorithm's learner settings. The
+DRMAPPO preset uses its learned reward model. For example, run MAPPO on CPU
+with the configured rollout size.
 
 ```sh
-python src/main.py --config=mappo --env-config=gymma with \
-  runner=parallel parallel_backend=vmas env_args.key=vmas-simple_spread \
+python src/main.py --config=mappo_vmas --env-config=gymma with \
+  env_args.key=vmas-simple_spread \
   env_args.time_limit=100 use_cuda=False seed=42
 ```
 
-For the original one-worker-per-world path, omit `parallel_backend` or set it
-to `subprocess`. The episode runner is unchanged. The native backend creates
-one unwrapped VMAS environment with `num_envs=batch_size_run`. Changing
-`batch_size_run` can change the training and evaluation schedule. The backend
-never changes it, `batch_size`, `buffer_size`, or the learner configuration.
+To compare with one worker per world, override `parallel_backend=subprocess`.
+The generic algorithm configs and the episode runner are unchanged. Native
+execution uses `runner=parallel` and `parallel_backend=vmas` to create one
+unwrapped VMAS environment with `num_envs=batch_size_run`.
+
+All three presets collect, store and train on 10 episodes per learner call.
+For a 20-episode update, set `batch_size_run=20 batch_size=20 buffer_size=20`
+together. A 10-episode buffer would overwrite the first half of a 20-episode
+rollout. Doubling all three sizes halves the number of learner calls per
+episode. Keep the same sizes for tuning and final runs.
+
+Off-policy algorithms such as QMIX have different replay settings. Switching
+an episode runner to `runner=parallel parallel_backend=vmas` selects native
+execution with one world by default. Increasing `batch_size_run` collects
+more episodes before each replay update. This changes the number of updates
+per environment step and how often the policy is refreshed.
 
 ## Simulator contract
 
@@ -99,13 +112,18 @@ NumPy and PyTorch streams remain separate.
 
 ## Evaluation and verification
 
-MAPPO and MAA2C use the `soft_policies` selector, which samples categorical
-actions even with `test_greedy=True`. Training-time evaluation uses the
-configured episode count rounded down to whole batches, with at least one
-batch. Existing checkpoint-only evaluation runs the adjusted
-`test_nepisode` **batches** and starts a fresh simulator stream. For example,
-a value of 20 with batch size 10 gives 20 periodic evaluation episodes and
-200 checkpoint evaluation episodes. Evaluation never advances `t_env`.
+MAPPO, MAA2C and DRMAPPO use the `soft_policies` selector, which samples
+categorical actions even with `test_greedy=True`. Training-time evaluation
+uses the configured episode count rounded down to whole batches, with at
+least one batch. Evaluation never advances `t_env`.
+
+When loading a checkpoint with `evaluate=True` or `save_replay=True`, the
+shared EPyMARL loop starts a fresh simulator stream and runs the adjusted
+`test_nepisode` **batches**. With 20 worlds and `test_nepisode=100`, this
+evaluates 2,000 episodes and logs 20 separate 100-episode means at the same
+training step. The project's W&B logger sends only the last mean. This
+applies to both parallel backends. Periodic evaluation during training
+uses 100 episodes in this example, including when resuming training.
 
 Run the focused tests from the repository root.
 

@@ -222,10 +222,11 @@ VMAS:
 python src/main.py --config=qmix --env-config=gymma with env_args.time_limit=150 env_args.key="vmas-balance"
 ```
 
-For a single native VMAS batch, use `runner=parallel parallel_backend=vmas`.
-The [native VMAS guide](docs/VMAS.md) covers setup, reset and collision
-differences, episode handling, and verification. Subprocess execution remains
-the default for the parallel runner.
+For native VMAS batching, use `--config=mappo_vmas`, `--config=maa2c_vmas`,
+or `--config=drmappo_vmas` with `--env-config=gymma` and a VMAS task key.
+The [native VMAS guide](docs/VMAS.md) covers rollout sizes, reset and collision
+differences, episode handling, and verification. The generic parallel runner
+defaults to subprocess execution.
 
 ## Registering and Running Experiments in Custom Environments
 

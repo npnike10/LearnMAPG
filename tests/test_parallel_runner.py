@@ -79,13 +79,14 @@ def test_staggered_subprocess_episodes():
             worker.join(timeout=5)
 
 
-@pytest.mark.parametrize("algorithm", ["mappo", "maa2c"])
+@pytest.mark.parametrize("algorithm", ["mappo", "maa2c", "drmappo"])
 @pytest.mark.parametrize("backend", ["subprocess", "vmas"])
 def test_sampled_evaluation_and_checkpoint(algorithm, backend, monkeypatch, tmp_path):
     pytest.importorskip("vmas")
     pytest.importorskip("shimmy")
-    args = config(algorithm, "vmas-simple_spread")
-    args.parallel_backend = backend
+    preset = f"{algorithm}_vmas" if backend == "vmas" else algorithm
+    args = config(preset, "vmas-simple_spread")
+    assert args.runner == "parallel" and args.parallel_backend == backend
     args.local_results_path = str(tmp_path)
     assert args.test_greedy and args.action_selector == "soft_policies"
     samples, calls, policies = [], [], []
@@ -120,6 +121,8 @@ def test_sampled_evaluation_and_checkpoint(algorithm, backend, monkeypatch, tmp_
     assert logger.stats["test_ep_length_mean"] == [(6, 3)]
     assert len(logger.stats["test_return_mean"]) == 1
     assert len(logger.stats["pg_loss"]) == 1
+    if algorithm == "drmappo":
+        assert len(logger.stats["rewards_r_loss"]) == 1
     assert not torch.equal(calls[1][2], calls[2][2])
 
     # Checkpoint evaluation starts a fresh environment and runs test_nepisode
