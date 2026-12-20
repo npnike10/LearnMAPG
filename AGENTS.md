@@ -1,9 +1,28 @@
 ## Implementing algorithms
 
+### Scientific assessment
+
+- Identify the method's core idea and assumptions. Trace the objectives, estimators and targets through the training code. State what each learned component predicts.
+- For an existing research method, read the original paper and the official implementation when available. Record the upstream commit, flag discrepancies and check what the ablations establish.
+- When adapting an existing method, assess whether our framework preserves the mechanism being tested. Show how any material changes affect the equations or learning objectives. Discuss those changes and any scientific uncertainty with me before implementation.
+
+### Implementation
+
+- Inspect related implementations first. Reuse the training loop, controllers, networks and oracles where appropriate. Keep changes to shared code minimal.
 - Implement the method as specified and keep it independent of the task. Discuss any necessary core-code change with me before editing. Before using a shortcut or hardcoded exception, briefly explain the tradeoff, including compute cost where relevant, get my explicit approval, and verify that it preserves the intended behavior.
+- Use a concise, conventional name, a general algorithm config and the standard training entry point. Distinguish learned and ground-truth variants and specify exactly what each oracle supplies.
+- Keep public documentation brief. Include a short training example in the README and reserve detailed explanations of adaptations for the paper or appendix.
+
+### Correctness and validation
+
+- Before training, check the calculations against independent examples. For existing methods with reference code, compare numerical outputs on identical inputs and explain any expected differences.
+- Trace the quantities the learner actually uses through an optimizer update, including actor advantages and critic targets where applicable.
+- Test intermediate parameter values, limiting cases and expected equivalences to baselines. Check normalization, discounting, time indexing, masks, padding and episode boundaries where relevant.
+- Add self-contained regression tests and verify that existing algorithms still behave as intended.
 
 ## Working on experiments
 
+- State whether a comparison measures overall algorithm performance or isolates a particular mechanism. Identify confounders and the controls needed to support the claim.
 - When debugging a learning failure, explain the leading hypothesis, the comparison that would test it, and what each outcome would tell us. Keep the explanation high-level unless I ask for implementation details.
 - For an ablation, state what changes between arms and match the other settings that matter to the claim. Before launching a large comparison, flag any implementation or protocol differences from the baseline that affect interpretation.
 - Check the actual training and evaluation paths when a config name is ambiguous. For resumed runs, verify effective settings after checkpoint load.
