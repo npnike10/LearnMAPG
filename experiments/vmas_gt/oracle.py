@@ -1,12 +1,11 @@
 """Full native simulator forks and exact discrete policy expectations."""
 from contextlib import contextmanager
-from copy import deepcopy
 from itertools import product
 
 import torch
-from vmas.simulator.core import TorchVectorizedObject
-from vmas.simulator.scenario import BaseScenario
 from vmas.simulator.environment.environment import Environment
+
+from utils.reward_oracles.vmas_fork import tensor_fork
 
 
 @contextmanager
@@ -18,61 +17,6 @@ def isolated_simulator_rng():
         yield
     finally:
         stream[:] = saved
-
-
-def tensor_fork(env, schema, copies, *, rows=None):
-    """Deep-copy a VMAS environment, repeating each trajectory's complete state.
-
-    A second instance with a different number of worlds identifies per-world
-    tensors. Static tensors, such as geometry and colors, retain their shape.
-    Every other attribute goes through ordinary Python deepcopy.
-    """
-    batch = env.num_envs
-    assert batch != schema.num_envs
-    memo = {}
-    seen = set()
-    vector_objects = []
-    batched_distributions = []
-    def visit(a, b):
-        ident = id(a)
-        if ident in seen or a is None:
-            return
-        seen.add(ident)
-        if isinstance(a, torch.Tensor):
-            if a.ndim and a.shape[0] == batch:
-                if not isinstance(b, torch.Tensor):
-                    raise ValueError(f'Missing reference tensor for {a.shape}')
-                if b.shape == (schema.num_envs, *a.shape[1:]):
-                    memo[ident] = a.repeat_interleave(copies, dim=0) if rows is None else a.index_select(0, rows)
-                elif b.shape != a.shape:
-                    raise ValueError(f'Unrecognized tensor layout {a.shape}, {b.shape}')
-            return
-        if isinstance(a, (list, tuple)):
-            for i, item in enumerate(a):
-                visit(item, b[i] if b is not None and len(b)>i else None)
-        elif isinstance(a, dict):
-            if b is None:
-                b = {}
-            named = {getattr(key, 'name', key): value for key, value in b.items()}
-            for key, value in a.items():
-                visit(value, named.get(getattr(key, 'name', key)))
-        elif (isinstance(a, (BaseScenario,torch.distributions.Distribution)) or type(a).__module__.startswith('vmas.')) and hasattr(a, '__dict__') and not isinstance(a,type):
-            if isinstance(a, TorchVectorizedObject):
-                vector_objects.append(a)
-            if isinstance(a,torch.distributions.Distribution) and a.batch_shape[:1]==(batch,):
-                assert b.batch_shape[:1]==(schema.num_envs,)
-                batched_distributions.append(a)
-            for key, value in vars(a).items():
-                visit(value, getattr(b, key, None))
-    visit(env, schema)
-    output_batch = batch * copies if rows is None else len(rows)
-    fork = deepcopy(env, memo)
-    for obj in vector_objects:
-        memo[id(obj)]._batch_dim = output_batch
-    for distribution in batched_distributions:
-        memo[id(distribution)]._batch_shape = torch.Size([output_batch,*distribution.batch_shape[1:]])
-    fork.num_envs = output_batch
-    return fork
 
 
 def shared_team_reward(rewards, worlds):
