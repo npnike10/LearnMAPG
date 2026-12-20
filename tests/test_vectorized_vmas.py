@@ -235,3 +235,25 @@ def test_simulator_error_preserves_random_streams():
         assert random.getstate() == before[2]
     finally:
         runner.close_env()
+
+
+def test_dictionary_observations_follow_space_order():
+    from gym.spaces import flatten
+
+    runner = native_runner(config("maa2c", "vmas-football", size=2, dict_obs=True))
+    try:
+        batch = runner.run()
+        env = vmas.make_env(
+            "football", num_envs=2, seed=42, dict_obs=True, continuous_actions=False,
+            dict_spaces=False, terminated_truncated=True,
+        )
+        observations = env.reset()
+        for t in range(batch.max_seq_length):
+            for i, (space, obs) in enumerate(zip(env.observation_space, observations)):
+                for row in range(2):
+                    expected = flatten(space, {k: v[row].numpy() for k, v in obs.items()})
+                    np.testing.assert_array_equal(batch["obs"][row, t, i].numpy(), expected)
+            if t < batch.max_seq_length - 1:
+                observations, *_ = env.step(list(batch["actions"][:, t].unbind(1)))
+    finally:
+        runner.close_env()
