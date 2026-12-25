@@ -101,7 +101,7 @@ if __name__ == "__main__":
                 "use_cuda=" + str(settings["cuda"]), "test_nepisode=100", "test_interval=50000",
                 "test_greedy=False", "test_final=True", "use_lbf_ground_truth_reward=False",
                 "save_model=True", "save_model_interval=1000000", "use_wandb=True", "wandb_mode=offline",
-                "wandb_team=niket-parikh-lira", "wandb_project=DeeperDiveIntoMACA", "label=learned_marginal_gallery"]
+                "wandb_team=niket-parikh-lira", "wandb_project=Marginal-Rewards", "label=learned_marginal_gallery"]
     if settings.get("resume"):
         ckpt = Path(settings["resume"])
         sys.argv.extend(["checkpoint_path="+str(ckpt.parent), "load_step="+ckpt.name])
