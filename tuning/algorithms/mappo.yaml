@@ -14,7 +14,7 @@ schedules: "No horizon-dependent schedules in vanilla MAPPO."
 families:
   lbf:
     config: mappo_lbf
-    fixed: {use_rnn: false, standardise_rewards: true}
+    fixed: {use_rnn: false, standardise_rewards: false}
   vmas:
     config: mappo_vmas
     fixed: {use_rnn: true, standardise_rewards: true}

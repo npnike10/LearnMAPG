@@ -27,7 +27,7 @@ parameters:
   tune_backend:
     value: journal
   tune_machine:
-    value: omen
+    value: titan
   tune_intervals:
     value: 40
   tune_min_fraction:
@@ -53,7 +53,7 @@ parameters:
   use_rnn:
     value: false
   standardise_rewards:
-    value: true
+    value: false
   test_initial:
     value: true
   test_final:
@@ -77,9 +77,9 @@ parameters:
   wandb_mode:
     value: online
   t_max:
-    value: 20000000
+    value: 10000000
   test_interval:
-    value: 500000
+    value: 250000
   test_nepisode:
     value: 100
   wandb_project:
@@ -101,4 +101,4 @@ parameters:
     - 0.05
     - 0.2
   tune_id:
-    value: 642c7427d9f08dbed15cdb44910ddf40c36995d947df4e124cc5e9532efeb1e7
+    value: d25ed94e8ae3a9aad1ea22ea1fe257b011b4ce84fbd8c956ab8b2f9acdbb7773

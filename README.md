@@ -289,8 +289,9 @@ python src/main.py --config=dae_mappo_gt --env-config=gymma with \
 
 For the cooperative MARL paper, use the [paired-seed W&B and Optuna workflow](tuning/README.md).
 Prepare and verify a standalone search YAML, then start the sweep and agents manually.
-The paper project is `Marginal-Rewards`. The [LBF](tuning/sweeps/mappo_lbf.example.yaml)
-and [VMAS Dropout](tuning/sweeps/mappo_vmas.example.yaml) examples use illustrative budgets and seeds.
+The paper project is `Marginal-Rewards`. The [LBF sweep](tuning/sweeps/mappo_lbf.yaml)
+uses a 10M reference horizon on TITAN. The [VMAS Dropout example](tuning/sweeps/mappo_vmas.example.yaml)
+uses illustrative settings.
 
 ## EPyMARL grid search
 

@@ -14,11 +14,11 @@ def build(family="lbf", *, horizon=1_000_000, seeds=(101, 201), count=None, mach
     return config.build("mappo", family, horizon, seeds, count=count, machine=machine)
 
 
-@pytest.mark.parametrize("family,task,limit,backend,rnn", [
-    ("lbf", "lbforaging:Foraging-15x15-3p-5f-v3", 50, "subprocess", False),
-    ("vmas", "vmas-dropout", 100, "vmas", True),
+@pytest.mark.parametrize("family,task,limit,backend,rnn,standardise_rewards", [
+    ("lbf", "lbforaging:Foraging-15x15-3p-5f-v3", 50, "subprocess", False, False),
+    ("vmas", "vmas-dropout", 100, "vmas", True, True),
 ])
-def test_resolved_mappo_sweep_and_sacred_arguments(family, task, limit, backend, rnn):
+def test_resolved_mappo_sweep_and_sacred_arguments(family, task, limit, backend, rnn, standardise_rewards):
     spec, base = build(family)
     fixed = config.constants(spec)
     assert spec["project"] == fixed["wandb_project"] == "Marginal-Rewards"
@@ -48,7 +48,8 @@ def test_resolved_mappo_sweep_and_sacred_arguments(family, task, limit, backend,
     assert not any(k.startswith("tune_") for k in updates)
     assert updates["env_args"] == {"key": task, "time_limit": limit}
     assert updates["seed"] == 201 and updates["parallel_backend"] == backend
-    assert updates["use_rnn"] is rnn and updates["standardise_rewards"] is True
+    assert updates["use_rnn"] is rnn
+    assert updates["standardise_rewards"] is standardise_rewards
     assert updates["wandb_project"] == "Marginal-Rewards" and updates["use_wandb"] is True
     assert updates["test_initial"] is True and updates["test_final"] is True
     assert updates["truncation_as_termination"] is False and updates["add_value_last_step"] is True
@@ -57,6 +58,22 @@ def test_resolved_mappo_sweep_and_sacred_arguments(family, task, limit, backend,
     assert (updates["hidden_dim"], updates["target_update_interval_or_tau"], updates["epochs"]) == (
         128, .01, 4)
     assert {k: updates[k] for k in search} == {k: sample[k] for k in search}
+
+
+def test_reviewed_lbf_sweep_and_short_check():
+    production = config.load(config.HERE / "sweeps/mappo_lbf.yaml")
+    values, _ = verify.verify(production)
+    assert values["tune_machine"] == "titan" and values["tune_backend"] == "journal"
+    assert (values["tune_seed_a"], values["tune_seed_b"]) == (1000, 2000)
+    assert (values["t_max"], values["test_interval"]) == (10_000_000, 250_000)
+    assert values["standardise_rewards"] is False
+    smoke, _ = build(machine="titan", horizon=20_000, seeds=(91000, 92000))
+    short, _ = verify.verify(smoke, [values["tune_seed_a"], values["tune_seed_b"]])
+    assert short["test_interval"] == 500
+    assert smoke["run_cap"] == production["run_cap"] == 10
+    assert {k for k in values if values[k] != short[k]} == {
+        "tune_seed_a", "tune_seed_b", "t_max", "test_interval", "tune_id"
+    }
 
 
 @pytest.mark.parametrize("seeds,final", [

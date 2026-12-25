@@ -16,10 +16,10 @@ In each new terminal, activate that environment and source your private `local.e
 
 ## 2. Prepare and inspect
 
-Choose the representative task, reference horizon T, tuning seed pair and configuration count before tuning any method in a family. Use the same inputs across comparable methods. The following values are **examples**. Replace them with your approved inputs. The included [LBF](sweeps/mappo_lbf.example.yaml) and [VMAS Dropout](sweeps/mappo_vmas.example.yaml) YAMLs illustrate the two storage modes.
+Choose the representative task, reference horizon T, tuning seed pair and configuration count before tuning any method in a family. Use the same inputs across comparable methods. The [LBF sweep](sweeps/mappo_lbf.yaml) uses TITAN with T = 10M, tuning seeds 1000 and 2000, and ten configurations. The [VMAS Dropout sweep](sweeps/mappo_vmas.example.yaml) and the final seeds below are examples.
 
 ```bash
-python -m tuning.prepare mappo lbf --machine omen --horizon 20000000 --seeds 1000 2000
+python -m tuning.prepare mappo lbf --machine titan --horizon 10000000 --seeds 1000 2000
 python -m tuning.verify tuning/sweeps/mappo_lbf.yaml --final-seeds 3000 4000 5000
 
 python -m tuning.prepare mappo vmas --distributed --horizon 10000000 --seeds 1000 2000
@@ -35,7 +35,7 @@ python -m tuning.verify tuning/sweeps/mappo_vmas.yaml
 
 Review [protocol.yaml](protocol.yaml), the [algorithm preset](algorithms/mappo.yaml) and the [family preset](environments/lbf.yaml). Add a family by supplying its environment config, task key or map name, episode limit and backend. Add its training config under the algorithm's `families` entry. Family-specific `fixed` and `search` entries override the algorithm settings. Use the standard training entry point and document the algorithm's schedules. Keep fixed and tuned fields disjoint.
 
-The initial MAPPO search independently draws learning rate in [0.0001, 0.001] and entropy coefficient in [0.001, 0.01] on log scales, q_nstep in {5, 10} and eps_clip in {0.05, 0.2}. The fixed backbone uses 128 hidden units, four epochs and soft targets with tau 0.01. LBF uses a feedforward policy and VMAS a recurrent policy. Both standardize training rewards. MAPPO samples actions during evaluation through its soft policy selector.
+The initial MAPPO search independently draws learning rate in [0.0001, 0.001] and entropy coefficient in [0.001, 0.01] on log scales, q_nstep in {5, 10} and eps_clip in {0.05, 0.2}. The fixed backbone uses 128 hidden units, four epochs and soft targets with tau 0.01. LBF uses a feedforward policy with reward standardization off. VMAS uses a recurrent policy with reward standardization on. MAPPO samples actions during evaluation through its soft policy selector.
 
 ## 3. Allocate agents and launch manually
 
@@ -73,3 +73,27 @@ python -m pytest -q tests/test_run_control.py tests/test_tuning_*.py tests/test_
 ```
 
 The tests use stubs and synthetic data. To exercise PostgreSQL, set `TUNING_TEST_POSTGRES_URL` to a disposable test database. Use separate credentials from production. Before paper use, manually qualify each backend with a small end-to-end check of actual W&B parent/child grouping, matching scores, exit behaviour, hardware capacity and, for distributed runs, shared connectivity. Preserve observed resource use and the number reaching T/2 when reporting experiments.
+
+### Quick local LBF check on TITAN
+
+Use a separate sweep ID and disposable seeds. The smallest valid T is 20,000 because each evaluation interval must accommodate a full rollout of 10 × 50 steps. Each seed reaches at most the 10,000-step target, with up to 21 evaluations of 100 episodes. The training loop finishes the crossing rollout.
+
+```bash
+python -m tuning.prepare mappo lbf --machine titan --horizon 20000 --seeds 91000 92000 --output results/tuning/lbf-smoke.yaml
+python -m tuning.verify results/tuning/lbf-smoke.yaml
+```
+
+After inspecting the YAML, create the test sweep once.
+
+```bash
+python -m wandb sweep --entity "${WANDB_ENTITY:?}" --project Marginal-Rewards --name smoke-mappo-lbf results/tuning/lbf-smoke.yaml
+```
+
+In each of two prepared terminals on TITAN, use the same short test ID and run this command once.
+
+```bash
+SMOKE_ID=replace_with_test_id
+TUNING_MACHINE=titan OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m wandb agent --count 1 "${WANDB_ENTITY:?}/Marginal-Rewards/${SMOKE_ID:?}"
+```
+
+Check for two parent runs, each linked to two seed runs. Look for decisions at 2,500 and 5,000 steps on surviving pairs and `final_mean_auc` only on completed pairs. Both pairs may finish without pruning. Stop the disposable sweep in W&B once the agents exit. The two agents exercise two of ten slots, so the study remains `INCOMPLETE` and cannot select a winner. Use a fresh sweep ID for the paper.
