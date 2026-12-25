@@ -1,0 +1,9 @@
+env-config: vmas_dispersion
+fixed:
+  env_args.key: vmas-dispersion
+  env_args.time_limit: 100
+  env_args.n_agents: 4
+  env_args.n_food: 4
+  env_args.share_reward: false
+  env_args.penalise_by_time: false
+  parallel_backend: vmas

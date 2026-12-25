@@ -1,0 +1,8 @@
+env-config: vmas_dropout
+fixed:
+  env_args.key: vmas-dropout
+  env_args.time_limit: 100
+  env_args.n_agents: 4
+  env_args.energy_coeff: 0.001
+  env_args.start_same_point: false
+  parallel_backend: vmas

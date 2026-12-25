@@ -1,0 +1,17 @@
+env: gymma
+env_args:
+  key: vmas-dispersion
+  time_limit: 100
+  pretrained_wrapper: null
+  n_agents: 4
+  n_food: 4
+  share_reward: false
+  penalise_by_time: false
+
+test_greedy: true
+test_nepisode: 100
+test_interval: 50000
+log_interval: 50000
+runner_log_interval: 10000
+learner_log_interval: 10000
+t_max: 2050000

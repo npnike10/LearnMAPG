@@ -15,6 +15,8 @@ families:
   lbf:
     config: mappo_lbf
     fixed: {use_rnn: false, standardise_rewards: false}
-  vmas:
+  vmas: &vmas
     config: mappo_vmas
     fixed: {use_rnn: true, standardise_rewards: true}
+  vmas_dropout: *vmas
+  vmas_dispersion: *vmas

@@ -31,6 +31,31 @@ python -m tuning.verify tuning/sweeps/mappo_vmas.yaml
 - Pass `--compare other.yaml` to verification to compare family settings, budgets and seeds. The verifier checks the entire generated YAML against the presets. Edit the source presets and regenerate when a change is intentional.
 - The reference horizon must be a multiple of 40, with at least one full rollout per evaluation interval. Review any schedule tied to T or to a fixed step count. Keep the horizon used by the learner at T even when collection stops early.
 
+### VMAS Dropout and Dispersion on A4000
+
+Use separate sweep IDs for [Dropout](sweeps/mappo_vmas_dropout.yaml) and [Dispersion](sweeps/mappo_vmas_dispersion.yaml). Both use four agents, 100-step episodes, T = 5M, 15 configurations and seeds 1000 and 2000. Dropout uses energy coefficient 0.001. Dispersion uses four foods and sums the individual payouts without a time penalty. The generic `vmas` example uses a different Dropout setup.
+
+With the environment from step 1 active, review the two files and their resolved settings.
+
+```bash
+python -m tuning.verify tuning/sweeps/mappo_vmas_dropout.yaml
+python -m tuning.verify tuning/sweeps/mappo_vmas_dispersion.yaml
+```
+
+After review, execute each printed `wandb sweep` command once. With the two new short IDs, print the four agent commands.
+
+```bash
+python -m tuning.verify tuning/sweeps/mappo_vmas_dropout.yaml --sweep-id "${DROPOUT_ID:?}"
+python -m tuning.verify tuning/sweeps/mappo_vmas_dispersion.yaml --sweep-id "${DISPERSION_ID:?}"
+```
+
+Run each printed agent command in its own prepared terminal. The A4000 profile uses GPUs 0 and 1 for Dropout and 2 and 3 for Dispersion. Each GPU runs one seed pair. The native simulator runs on CPU. Keep the checkout and local journals in place through reporting.
+
+```bash
+python -m tuning.report tuning/sweeps/mappo_vmas_dropout.yaml "${DROPOUT_ID:?}"
+python -m tuning.report tuning/sweeps/mappo_vmas_dispersion.yaml "${DISPERSION_ID:?}"
+```
+
 ### Presets for a new comparison
 
 Review [protocol.yaml](protocol.yaml), the [algorithm preset](algorithms/mappo.yaml) and the [family preset](environments/lbf.yaml). Add a family by supplying its environment config, task key or map name, episode limit and backend. Add its training config under the algorithm's `families` entry. Family-specific `fixed` and `search` entries override the algorithm settings. Use the standard training entry point and document the algorithm's schedules. Keep fixed and tuned fields disjoint.

@@ -35,6 +35,9 @@ def profiles(values):
         name = values["tune_machine"]
         machines = {name: machines[name]}
     for name, profile in machines.items():
+        overrides = profile.get("devices_by_family", {})
+        if values["tune_family"] in overrides:
+            profile["devices"] = overrides[values["tune_family"]]
         threads, devices = profile["threads"], profile["devices"]
         if (type(threads) is not int or threads < 1 or not isinstance(devices, list) or not devices
                 or any(d is not None and d != "cpu" and (type(d) is not int or d < 0)
@@ -97,7 +100,9 @@ def review(path, final_seeds=(), comparisons=(), sweep_id=None):
         print(f"{name}: {2*len(profile['devices'])} seed processes, "
               f"{threads} CPU thread(s) per process. Verify capacity before use.")
         for device in profile["devices"]:
-            gpu = "" if device is None else f"CUDA_VISIBLE_DEVICES={'' if device == 'cpu' else device} "
+            gpu = "" if device is None else (
+                f"CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES={'' if device == 'cpu' else device} "
+            )
             print(f'{gpu}TUNING_MACHINE={name} OMP_NUM_THREADS={threads} MKL_NUM_THREADS={threads} '
                   f'wandb agent "${{WANDB_ENTITY:?}}/{PROJECT}/{sweep_id or "${SWEEP_ID:?}"}"')
 
