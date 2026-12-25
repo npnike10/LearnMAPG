@@ -1,0 +1,22 @@
+project: Marginal-Rewards
+configurations: 10
+# The implementation supports this specific schedule. Changes require new tests.
+intervals: 40
+episodes: 100
+hyperband:
+  min_resource: 1
+  max_resource: 4
+  reduction_factor: 2
+  steps_per_unit_fraction: 0.125
+fixed:
+  test_initial: true
+  test_final: true
+  batch_size_run: 10
+  common_reward: true
+  reward_scalarisation: sum
+  test_greedy: true
+  truncation_as_termination: false
+  add_value_last_step: true
+  save_model: false
+  use_wandb: true
+  wandb_mode: online

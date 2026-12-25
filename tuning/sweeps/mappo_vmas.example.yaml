@@ -1,0 +1,104 @@
+name: mappo_vmas
+project: Marginal-Rewards
+program: tuning/wrapper.py
+command:
+- ${env}
+- ${interpreter}
+- -m
+- tuning.wrapper
+method: random
+metric:
+  name: final_mean_auc
+  goal: maximize
+run_cap: 10
+parameters:
+  config:
+    value: mappo_vmas
+  tune_algorithm:
+    value: mappo
+  tune_family:
+    value: vmas
+  tune_seed_a:
+    value: 1000
+  tune_seed_b:
+    value: 2000
+  tune_count:
+    value: 10
+  tune_backend:
+    value: postgresql
+  tune_machine:
+    value: distributed
+  tune_intervals:
+    value: 40
+  tune_min_fraction:
+    value: 0.125
+  tune_max_fraction:
+    value: 0.5
+  tune_reduction_factor:
+    value: 2
+  env-config:
+    value: gymma
+  env_args.key:
+    value: vmas-dropout
+  env_args.time_limit:
+    value: 100
+  parallel_backend:
+    value: vmas
+  hidden_dim:
+    value: 128
+  target_update_interval_or_tau:
+    value: 0.01
+  epochs:
+    value: 4
+  use_rnn:
+    value: true
+  standardise_rewards:
+    value: true
+  test_initial:
+    value: true
+  test_final:
+    value: true
+  batch_size_run:
+    value: 10
+  common_reward:
+    value: true
+  reward_scalarisation:
+    value: sum
+  test_greedy:
+    value: true
+  truncation_as_termination:
+    value: false
+  add_value_last_step:
+    value: true
+  save_model:
+    value: false
+  use_wandb:
+    value: true
+  wandb_mode:
+    value: online
+  t_max:
+    value: 10000000
+  test_interval:
+    value: 250000
+  test_nepisode:
+    value: 100
+  wandb_project:
+    value: Marginal-Rewards
+  lr:
+    distribution: log_uniform_values
+    min: 0.0001
+    max: 0.001
+  entropy_coef:
+    distribution: log_uniform_values
+    min: 0.001
+    max: 0.01
+  q_nstep:
+    values:
+    - 5
+    - 10
+  eps_clip:
+    values:
+    - 0.05
+    - 0.2
+  tune_id:
+    value: 0f0d27215f47d4f3c407aa89df9fe5617ff64e31d02be36d8ac3a522b00073ef

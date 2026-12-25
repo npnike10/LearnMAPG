@@ -1,0 +1,5 @@
+env-config: gymma
+fixed:
+  env_args.key: lbforaging:Foraging-15x15-3p-5f-v3
+  env_args.time_limit: 50
+  parallel_backend: subprocess

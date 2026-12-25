@@ -1,8 +1,8 @@
-# Comparing the two random-search cohorts
+# Comparing the historical Stage-Gate cohorts
 
-The planned search comprises six sweeps: for each of MAA2C, DrMAA2C-GT, and LearnMAA2C-GT, 30 mixed hard/soft trials followed by 30 trials with soft updates fixed to tau=0.01. A trial is one sampled configuration evaluated on three training seeds, not one seed run. Thus the intended total is 60 trials / 180 seed runs per algorithm, or 180 trials / 540 seed runs overall.
+This analysis expects six existing sweeps. For each of MAA2C, DrMAA2C-GT, and LearnMAA2C-GT, it compares 30 mixed hard/soft trials with 30 trials using soft updates fixed to tau=0.01. Each trial is one sampled configuration evaluated on three training seeds. A complete comparison covers 60 trials and 180 seed runs per algorithm, or 180 trials and 540 seed runs overall.
 
-The second cohort concentrates additional search effort on soft updates. Describe this as two random-search cohorts with different search spaces; it is not 60 uniformly sampled trials from one unchanged space. The old cohort's steps_to_target and the new cohort's logged mean return are not compared directly.
+The second cohort concentrates additional search effort on soft updates. Report these as two random-search cohorts with different search spaces. The analysis recomputes a common score for both cohorts from the original evaluation histories.
 
 ## Register the sweeps
 

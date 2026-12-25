@@ -1,0 +1,7 @@
+# Each entry is one concurrent agent (= two seeds). Repeat a device to share it.
+# null inherits CUDA_VISIBLE_DEVICES from your shell. Use "cpu" to force CPU.
+# Start with one pair until matched throughput measurements justify more.
+omen:   {devices: [null], threads: 1}
+titan:  {devices: [null], threads: 1}
+a4000:  {devices: [null], threads: 1}
+europa: {devices: [null], threads: 1}

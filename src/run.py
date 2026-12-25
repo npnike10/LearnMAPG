@@ -18,6 +18,7 @@ from learners import REGISTRY as le_REGISTRY
 from runners import REGISTRY as r_REGISTRY
 from utils.general_reward_support import test_alg_config_supports_reward
 from utils.logging import Logger, safe_filename
+from utils.run_control import RunControl
 from utils.timehelper import time_left, time_str
 
 
@@ -142,7 +143,10 @@ def _run_sequential(args, logger, resources):
             raise ValueError("Collected MAPPO-GT requires gt_reward=marginal or difference")
 
     # Init runner so we can get env info
+    control = RunControl.from_env(args, resources)
     runner = r_REGISTRY[args.runner](args=args, logger=logger)
+    if control is not None:
+        resources.callback(runner.close_env)
 
     # Set up schemes and groups here
     env_info = runner.get_env_info()
@@ -275,13 +279,17 @@ def _run_sequential(args, logger, resources):
     start_time = time.time()
     last_time = start_time
 
-    logger.console_logger.info("Beginning training for {} timesteps".format(args.t_max))
+    limit = control.limit if control is not None else args.t_max
+    logger.console_logger.info("Beginning training for {} timesteps".format(limit))
 
     if getattr(args, "test_initial", False) and runner.t_env == 0:
         _run_evaluation_batches(args, runner)
         last_test_T = 0
+        if control is not None:
+            control.evaluated(runner.t_env, logger)
 
-    while runner.t_env <= args.t_max:
+    # Ordinary runs retain the original inclusive stopping condition.
+    while (runner.t_env < limit if control is not None else runner.t_env <= limit):
         # Run for a whole episode at a time
         episode_batch = runner.run(test_mode=False)
         buffer.insert_episode_batch(episode_batch)
@@ -299,13 +307,15 @@ def _run_sequential(args, logger, resources):
             learner.train(episode_sample, runner.t_env, episode)
 
         # Execute test runs once in a while
-        if (runner.t_env - last_test_T) / args.test_interval >= 1.0:
+        due = (control.due(runner.t_env) if control is not None else
+               (runner.t_env - last_test_T) / args.test_interval >= 1.0)
+        if due:
             logger.console_logger.info(
-                "t_env: {} / {}".format(runner.t_env, args.t_max)
+                "t_env: {} / {}".format(runner.t_env, limit)
             )
             logger.console_logger.info(
                 "Estimated time left: {}. Time passed: {}".format(
-                    time_left(last_time, last_test_T, runner.t_env, args.t_max),
+                    time_left(last_time, last_test_T, runner.t_env, limit),
                     time_str(time.time() - start_time),
                 )
             )
@@ -313,6 +323,9 @@ def _run_sequential(args, logger, resources):
 
             last_test_T = runner.t_env
             _run_evaluation_batches(args, runner)
+            if control is not None and not control.evaluated(runner.t_env, logger):
+                logger.console_logger.info("Stopped at evaluation requested by parent")
+                return
 
         if args.save_model and (
             runner.t_env - model_save_time >= args.save_model_interval
@@ -352,7 +365,8 @@ def _run_sequential(args, logger, resources):
     if getattr(args, "test_final", False) and last_test_T != runner.t_env:
         _run_evaluation_batches(args, runner)
 
-    runner.close_env()
+    if control is None:
+        runner.close_env()
     logger.console_logger.info("Finished Training")
 
 

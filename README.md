@@ -287,6 +287,13 @@ python src/main.py --config=dae_mappo_gt --env-config=gymma with \
 
 # Run a hyperparameter search
 
+For the cooperative MARL paper, use the [paired-seed W&B and Optuna workflow](tuning/README.md).
+Prepare and verify a standalone search YAML, then start the sweep and agents manually.
+The paper project is `Marginal-Rewards`. The [LBF](tuning/sweeps/mappo_lbf.example.yaml)
+and [VMAS Dropout](tuning/sweeps/mappo_vmas.example.yaml) examples use illustrative budgets and seeds.
+
+## EPyMARL grid search
+
 We include a script named `search.py` which reads a search configuration file (e.g. the included `search.config.example.yaml`) and runs a hyperparameter search in one or more tasks. The script can be run using
 ```shell
 python search.py run --config=search.config.example.yaml --seeds 5 locally

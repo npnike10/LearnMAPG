@@ -1,0 +1,4 @@
+# Additional dependencies for tuning, installed into the EPyMARL environment.
+wandb==0.21.3
+optuna==4.5.0
+psycopg[binary]==3.2.10

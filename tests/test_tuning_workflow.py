@@ -1,0 +1,133 @@
+"""Offline end-to-end tests with no W&B API calls or policy training."""
+
+from copy import deepcopy
+import shlex
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+pytest.importorskip("optuna")
+
+from tuning import report, wrapper
+from tuning.config import METRIC, PROJECT, build, constants
+from tuning.storage import read_study
+
+# Run the actual socket protocol, simulating two different rollout lengths.
+CHILD = """
+import os, sys
+from contextlib import ExitStack
+from types import SimpleNamespace
+sys.path.insert(0, 'src')
+from utils.run_control import RunControl
+assert 'WANDB_SWEEP_ID' not in os.environ and 'TUNING_STORAGE_URL' not in os.environ
+assert os.environ['WANDB_PROJECT'] == 'Marginal-Rewards'
+args = SimpleNamespace(t_max=40000, test_interval=1000, batch_size_run=10,
+                       test_nepisode=100, common_reward=True, test_initial=True, test_final=True)
+logger = SimpleNamespace(stats={'test_return_mean': []})
+offset = int(sys.argv[1]) == 201
+with ExitStack() as stack:
+    control = RunControl.from_env(args, stack)
+    for i in range(21):
+        step = i*1000 + (offset and i > 0)
+        logger.stats['test_return_mean'].append((step, float(sys.argv[2])+2*offset))
+        if not control.evaluated(step, logger):
+            break
+"""
+
+
+def parent(spec, index):
+    run = SimpleNamespace(
+        config=dict(constants(spec), lr=.0001*(index+1), entropy_coef=.009, eps_clip=.2, q_nstep=5),
+        entity="team", project=PROJECT, sweep_id="mock123", id=f"parent{index}", summary={}, events=[])
+    run.log = lambda event, **kw: run.events.append(event)
+    return run
+
+
+def test_two_children_per_trial_to_winner(monkeypatch, tmp_path):
+    monkeypatch.setattr(wrapper, "ROOT", tmp_path)
+    monkeypatch.delenv("TUNING_JOURNAL_DIR", raising=False)
+    monkeypatch.setattr(wrapper, "revision", lambda: "mock-revision")
+    monkeypatch.setenv("TUNING_MACHINE", "omen")
+    monkeypatch.setenv("TUNING_STORAGE_URL", "private")
+    monkeypatch.setenv("WANDB_SWEEP_ID", "mock123")
+    monkeypatch.setenv("TUNING_IDLE_SECONDS", "10")
+    spec, _ = build("mappo", "lbf", 40000, [101, 201], machine="omen")
+    # Decreasing performance ensures the first configuration wins and some are pruned.
+    monkeypatch.setattr(wrapper, "training_command", lambda python, params, seed: [
+        sys.executable, "-c", CHILD, str(seed), str(10 - round(params["lr"] * 10000))])
+    records = []
+    child_ids = set()
+    for i in range(10):
+        run = parent(spec, i)
+        result = wrapper.execute(run)
+        records.append(result)
+        child_ids.update(run.summary["seed_run_ids"])
+        assert [e["evaluation_index"] for e in run.events if "evaluation_index" in e] == [
+            5, 10, 20][:len(result["result_data"]["scores"])]
+        published = [e[METRIC] for e in run.events if METRIC in e]
+        expected = [(10-i)*20000] if result["state"] == "COMPLETE" else []
+        assert published == expected
+    assert len(child_ids) == 20
+    assert any(r["state"] == "PRUNED" for r in records)
+    stored = read_study(**wrapper.study_options("mock123", constants(spec)))
+    assert records == stored
+    summary = report.summarize(spec, stored)
+    assert summary["winner"]["parent_run_id"] == "parent0"
+    assert summary["winner"]["mean_return"] == 10
+    assert summary["training_steps"] == sum(
+        sum(t["result_data"]["scores"][-1]["actual_steps"]) for t in stored)
+    incomplete = report.summarize(spec, stored[:-1])
+    assert incomplete["winner"] is None and incomplete["training_steps"] is None
+    for state in ("RUNNING", "FAIL"):
+        assert report.summarize(spec, [*stored[1:], {**stored[0], "state": state}])["winner"] is None
+    corrupt = deepcopy(stored)
+    corrupt[0]["result_data"]["curves"][0][0]["value"] = 123
+    with pytest.raises(ValueError, match="raw curves"):
+        report.summarize(spec, corrupt)
+    changed = deepcopy(stored)
+    changed[0]["protocol_id"] = "other"
+    with pytest.raises(ValueError, match="Mixed protocols"):
+        report.summarize(spec, changed)
+
+
+def test_final_commands_have_independent_seeds_and_no_pruning():
+    spec, _ = build("mappo", "vmas", 40000, [101, 201])
+    values = parent(spec, 0).config
+    commands = report.final_commands(values, [301, 401])
+    for seed, command in zip((301, 401), commands):
+        tokens = shlex.split(command)
+        assert tokens[:3] == ["EPYMARL_EVAL_INTERVALS=40", "python", "src/main.py"]
+        assert f"seed={seed}" in tokens and "t_max=40000" in tokens
+        assert "target_update_interval_or_tau=0.01" in tokens
+        assert not any(t.startswith(("tune_", "save_model=")) for t in tokens)
+    with pytest.raises(ValueError, match="Overlapping"):
+        report.final_commands(values, [106])
+
+
+def test_wrong_machine_project_db_and_failure(monkeypatch, tmp_path):
+    monkeypatch.setattr(wrapper, "ROOT", tmp_path)
+    monkeypatch.delenv("TUNING_JOURNAL_DIR", raising=False)
+    monkeypatch.setattr(wrapper, "revision", lambda: "mock")
+    spec, _ = build("mappo", "vmas", 40000, [101, 201], machine="titan")
+    run = parent(spec, 0)
+    monkeypatch.setenv("TUNING_MACHINE", "omen")
+    with pytest.raises(ValueError, match="machine"):
+        wrapper.execute(run)
+    run.project = "different"
+    with pytest.raises(ValueError, match="project"):
+        wrapper.execute(run)
+    monkeypatch.delenv("TUNING_STORAGE_URL", raising=False)
+    with pytest.raises(ValueError, match="TUNING_STORAGE_URL"):
+        wrapper.study_options("test", {"tune_backend": "postgresql"})
+    monkeypatch.setenv("TUNING_MACHINE", "titan")
+    run.project = PROJECT
+
+    def crash(*a, **kw):
+        raise RuntimeError("simulated worker failure")
+
+    monkeypatch.setattr(wrapper, "run_pair", crash)
+    with pytest.raises(RuntimeError, match="simulated"):
+        wrapper.execute(run)
+    assert not run.events
+    assert read_study(**wrapper.study_options(run.sweep_id, run.config))[0]["state"] == "FAIL"

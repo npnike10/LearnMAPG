@@ -1,0 +1,172 @@
+"""Offline review of the actual sweep presets, CLI output and training arguments."""
+
+import shlex
+import sys
+
+import pytest
+import yaml
+from sacred.arg_parser import get_config_updates
+
+from tuning import config, prepare, verify
+
+
+def build(family="lbf", *, horizon=1_000_000, seeds=(101, 201), count=None, machine="omen"):
+    return config.build("mappo", family, horizon, seeds, count=count, machine=machine)
+
+
+@pytest.mark.parametrize("family,task,limit,backend,rnn", [
+    ("lbf", "lbforaging:Foraging-15x15-3p-5f-v3", 50, "subprocess", False),
+    ("vmas", "vmas-dropout", 100, "vmas", True),
+])
+def test_resolved_mappo_sweep_and_sacred_arguments(family, task, limit, backend, rnn):
+    spec, base = build(family)
+    fixed = config.constants(spec)
+    assert spec["project"] == fixed["wandb_project"] == "Marginal-Rewards"
+    assert spec["method"] == "random" and "early_terminate" not in spec
+    assert spec["metric"] == {"name": "final_mean_auc", "goal": "maximize"}
+    assert spec["run_cap"] == fixed["tune_count"] == 10
+    assert fixed["tune_backend"] == "journal" and fixed["tune_machine"] == "omen"
+    assert (fixed["tune_min_fraction"], fixed["tune_max_fraction"],
+            fixed["tune_reduction_factor"]) == (.125, .5, 2)
+    assert base["hidden_dim" if family == "lbf" else "target_update_interval_or_tau"] == (
+        64 if family == "lbf" else 200)
+    search = {k: v for k, v in spec["parameters"].items() if k not in fixed}
+    assert search == {
+        "lr": {"distribution": "log_uniform_values", "min": .0001, "max": .001},
+        "entropy_coef": {"distribution": "log_uniform_values", "min": .001, "max": .01},
+        "q_nstep": {"values": [5, 10]},
+        "eps_clip": {"values": [.05, .2]},
+    }
+    sample = dict(fixed, lr=.0001, entropy_coef=.01, q_nstep=10, eps_clip=.05)
+    assert config.check_sample(sample) == spec
+    command = config.training_command(sys.executable, sample, 201)
+    assert command[:5] == [sys.executable, "src/main.py", f"--config=mappo_{family}",
+                           "--env-config=gymma", "with"]
+    # Parse exactly the Sacred portion of the CLI without importing src/main.py.
+    updates, named = get_config_updates(command[5:])
+    assert not named
+    assert not any(k.startswith("tune_") for k in updates)
+    assert updates["env_args"] == {"key": task, "time_limit": limit}
+    assert updates["seed"] == 201 and updates["parallel_backend"] == backend
+    assert updates["use_rnn"] is rnn and updates["standardise_rewards"] is True
+    assert updates["wandb_project"] == "Marginal-Rewards" and updates["use_wandb"] is True
+    assert updates["test_initial"] is True and updates["test_final"] is True
+    assert updates["truncation_as_termination"] is False and updates["add_value_last_step"] is True
+    assert (updates["t_max"], updates["test_interval"]) == (1_000_000, 25_000)
+    assert (updates["test_nepisode"], updates["batch_size_run"]) == (100, 10)
+    assert (updates["hidden_dim"], updates["target_update_interval_or_tau"], updates["epochs"]) == (
+        128, .01, 4)
+    assert {k: updates[k] for k in search} == {k: sample[k] for k in search}
+
+
+@pytest.mark.parametrize("seeds,final", [
+    ([1], []), ([1, 2, 3], []), ([True, 20], []), ([-1, 20], []), ([1, 2**32 - 9], []),
+    ([20, 11], []), ([1, 11], [20]), ([1, 11], [21, 30]), ([1, 11], [1]),
+])
+def test_seed_count_type_range_and_derived_worker_overlap(seeds, final):
+    with pytest.raises(ValueError):
+        config.check_seeds(seeds, final)
+
+
+def test_adjacent_seed_blocks_are_valid_even_in_reverse_order():
+    config.check_seeds([10, 0], [2**32 - 10, 20])
+
+
+@pytest.mark.parametrize("overrides", [
+    {"family": "../lbf"}, {"horizon": 0}, {"horizon": 1_000_001},
+    {"horizon": 19_960},  # T/40 is smaller than a possible LBF rollout.
+    {"count": 9}, {"count": 10.0}, {"machine": "missing"},
+])
+def test_invalid_build_inputs(overrides):
+    with pytest.raises(ValueError):
+        build(**overrides)
+
+
+@pytest.mark.parametrize("key,distribution", [
+    ("hidden_dim", {"values": [64, 128]}), ("seed", {"values": [1, 2]}),
+    ("unknown_field", {"values": [1, 2]}), ("batch_size", {"values": [5, 10]}),
+    ("lr", {"distribution": "log_uniform_values", "min": 0, "max": .001}),
+    ("lr", {"distribution": "uniform", "min": 3, "max": 1}),
+    ("lr", {"distribution": "log_uniform", "min": .0001, "max": .001}),
+    ("eps_clip", {"values": [.05, .05]}),
+])
+def test_bad_preset_distribution_or_key(monkeypatch, key, distribution):
+    load = config.load
+
+    def changed(path):
+        data = load(path)
+        if path.name == "mappo.yaml":
+            data["search"][key] = distribution
+        return data
+
+    monkeypatch.setattr(config, "load", changed)
+    with pytest.raises(ValueError):
+        build()
+
+
+@pytest.mark.parametrize("change", [
+    {"lr": .00009}, {"entropy_coef": float("nan")}, {"q_nstep": 5.0}, {"eps_clip": .1},
+    {"tune_id": "stale"}, {"seed": 1}, {"hidden_dim": 64}, {"tune_backend": "postgresql"},
+])
+def test_reject_out_of_protocol_samples(change):
+    fixed = config.constants(build()[0])
+    sample = dict(fixed, lr=.001, entropy_coef=.001, q_nstep=5, eps_clip=.2)
+    with pytest.raises(ValueError):
+        config.check_sample({**sample, **change})
+
+
+def test_review_validates_whole_yaml_and_family_conditions():
+    spec, base = build()
+    first, restored = verify.verify(yaml.safe_load(yaml.safe_dump(spec)))
+    assert restored == base
+    verify.compare(first, config.constants(build(machine=None)[0]))
+    for change in ({"tune_count": 15}, {"t_max": 800_000}, {"tune_seed_b": 301},
+                   {"env_args.time_limit": 100}, {"env_args.key": "other-task"}):
+        with pytest.raises(ValueError):
+            verify.compare(first, {**first, **change})
+    spec["parameters"]["lr"]["max"] = .01
+    with pytest.raises(ValueError):
+        verify.verify(spec)
+
+
+@pytest.mark.parametrize("distributed", [False, True])
+def test_prepare_and_review_only_print_manual_commands(tmp_path, monkeypatch, capsys, distributed):
+    monkeypatch.setenv("WANDB_ENTITY", "example")
+    monkeypatch.delenv("WANDB_PROJECT", raising=False)
+    monkeypatch.setattr(verify, "revision", lambda: "test-commit")
+    monkeypatch.setattr(config.subprocess, "Popen", lambda *a, **kw: pytest.fail("Unexpected launch"))
+    path = tmp_path / "review me.yaml"
+    mode = ["--distributed"] if distributed else ["--machine", "titan"]
+    args = ["prepare", "mappo", "vmas", "--seeds", "101", "201", "--count", "15",
+            "--output", str(path), "--horizon", "1000000", *mode]
+    monkeypatch.setattr(sys, "argv", args)
+    prepare.main()
+    spec = config.load(path)
+    assert spec == build("vmas", count=15, machine=None if distributed else "titan")[0]
+    assert spec["run_cap"] == 15
+    monkeypatch.setattr(sys, "argv", ["verify", str(path), "--final-seeds", "301", "401"])
+    verify.main()
+    report = capsys.readouterr().out
+    assert "test-commit" in report and "125000" in report and "500000" in report
+    assert "target_update_interval_or_tau=0.01 (was 200)" in report
+    assert "wandb sweep " in report and shlex.quote(str(path)) in report
+    assert ("TUNING_STORAGE_URL" in report) is distributed
+    verify.review(path, sweep_id="abc123")
+    agents = capsys.readouterr().out
+    assert "wandb sweep " not in agents
+    names = {"omen", "titan", "a4000", "europa"} if distributed else {"titan"}
+    assert agents.count("wandb agent ") == len(names)
+    for name in names:
+        assert f"TUNING_MACHINE={name} " in agents
+    assert "/Marginal-Rewards/abc123" in agents
+    with pytest.raises(ValueError):
+        verify.review(path, final_seeds=[108])
+    with pytest.raises(ValueError):
+        verify.review(path, sweep_id="other/project/id")
+    monkeypatch.setenv("WANDB_PROJECT", "wrong-project")
+    with pytest.raises(ValueError, match="WANDB_PROJECT"):
+        verify.review(path)
+    monkeypatch.setattr(sys, "argv", [*args, "--count", "10"])
+    with pytest.raises(SystemExit) as error:
+        prepare.main()
+    assert error.value.code == 2 and config.load(path) == spec

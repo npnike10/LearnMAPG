@@ -1,0 +1,5 @@
+env-config: gymma
+fixed:
+  env_args.key: vmas-dropout
+  env_args.time_limit: 100
+  parallel_backend: vmas
