@@ -4,6 +4,8 @@ Use **one remote tmux session per sweep on each participating host**, with a rev
 
 ## Quick start with a prepared YAML
 
+**If a matching YAML is already in [tuning/sweeps/](sweeps/), skip `tuning.prepare`.** A fresh clone includes both MAPPO sweeps for A4000, Dropout and Dispersion. You create the W&B sweep in step 2.
+
 ### 1. Start tmux on the training machine
 
 SSH into the machine, then run these commands in its terminal. Adjust the checkout path if needed. Use a different session name for each sweep, for example `tune-a` and `tune-b`.
@@ -26,9 +28,11 @@ git rev-parse --short HEAD
 ls -1 tuning/sweeps/
 ```
 
-### 2. Review and create once
+### 2. Review the YAML and create the W&B sweep once
 
-Choose the prepared production file. If it does not exist yet, [prepare it](#prepare-a-new-sweep) first. Enter its full relative path when prompted.
+Choose one production YAML from the list above. Use [Prepare a new sweep](#prepare-a-new-sweep) only if you need a new file or different settings. Files ending in `.example.yaml` are examples.
+
+Run the next command and enter the full relative path at the prompt, for example `tuning/sweeps/mappo_vmas_dropout.yaml`. For Dispersion, use `tuning/sweeps/mappo_vmas_dispersion.yaml` in its own tmux session.
 
 ```bash
 read -rp 'Sweep YAML path: ' CFG
@@ -39,9 +43,9 @@ cat "$CFG"
 python -m tuning.verify "$CFG" && echo "Verification passed"
 ```
 
-Confirm the representative task and its options, reference horizon, evaluation interval, tuning seeds, number of configurations, search distributions, fixed and inherited settings, storage and devices. Check the project is `Marginal-Rewards` and the team is correct. Resolve errors before launch. Use `--final-seeds` with all proposed final seeds when known.
+Look for **Verification passed** on the last line. If it's missing, resolve the error before continuing. Verification runs offline. Confirm the representative task and its options, machine, reference horizon, evaluation interval, tuning seeds, number of configurations, search distributions, fixed and inherited settings, storage and devices. Check the project is `Marginal-Rewards` and the team is correct. Use `--final-seeds` with all proposed final seeds when known.
 
-**After reviewing**, run the single printed `wandb sweep` command once. Save the short ID alongside the YAML path and Git revision. If the sweep already exists, skip creation and use its original ID.
+**After reviewing**, run the single printed `wandb sweep` command once. Leave `${WANDB_ENTITY:?}` exactly as printed. Bash reads the team from the environment you loaded in step 1. Save the short ID alongside the YAML path and Git revision. If the sweep already exists in W&B, skip creation and use its original ID.
 
 ```bash
 read -rp 'Short W&B sweep ID: ' SWEEP_ID
@@ -123,14 +127,16 @@ If `local.env` exports `WANDB_API_KEY` or you already have a saved W&B login on 
 
 ## Prepare a new sweep
 
-Review [protocol.yaml](protocol.yaml), the [algorithm preset](algorithms/), the [family preset](environments/) and [machine profiles](machines.yaml). Set the following variables to your approved values in the review window. Use the preset filenames without `.yaml` for `ALG` and `FAMILY`. Use the machine key from the profiles for `MACHINE`.
+`tuning.prepare` generates a local YAML. If a matching file already exists, [go straight to step 2](#2-review-the-yaml-and-create-the-wb-sweep-once).
+
+Review [protocol.yaml](protocol.yaml), the [algorithm preset](algorithms/), the [family preset](environments/) and [machine profiles](machines.yaml). The example below shows how the A4000 Dropout YAML was generated. For a new sweep, replace `mappo` and `vmas_dropout` with the preset filenames without `.yaml`, then enter the machine name, full reference horizon, two seeds and configuration count directly.
 
 ```bash
-python -m tuning.prepare "${ALG:?}" "${FAMILY:?}" --machine "${MACHINE:?}" \
-  --horizon "${T:?}" --seeds "${SEED_A:?}" "${SEED_B:?}" --count "${COUNT:?}"
+python -m tuning.prepare mappo vmas_dropout --machine a4000 \
+  --horizon 5000000 --seeds 1000 2000 --count 15
 ```
 
-The output is `tuning/sweeps/<algorithm>_<family>.yaml`. Use `--output` for another path. Preparation refuses to overwrite different settings. Return to step 2.
+The default output is `tuning/sweeps/<algorithm>_<family>.yaml`. If that path contains different settings, choose a new path with `--output tuning/sweeps/my_sweep.yaml`. Return to step 2 and enter the path printed by `prepare`.
 
 - Choose the representative task, T, configuration count (10 or 15) and tuning seeds before comparing algorithms. Match these within each family. Pass `--compare other.yaml` to verification to compare the task, evaluation settings, seeds and budget.
 - Reuse the same seed pair across configurations. Reserve disjoint blocks of ten seeds for independent runs because subprocess worker i uses seed + i. Keep final seeds independent of tuning.
