@@ -16,6 +16,7 @@ def build(family="lbf", *, horizon=1_000_000, seeds=(101, 201), count=None, mach
 
 @pytest.mark.parametrize("family,task,limit,backend", [
     ("lbf", "lbforaging:Foraging-15x15-3p-5f-v3", 50, "subprocess"),
+    ("rware", "rware:rware-tiny-4ag-v2", 500, "subprocess"),
     ("vmas", "vmas-dropout", 100, "vmas"),
 ])
 def test_resolved_mappo_sweep_and_sacred_arguments(family, task, limit, backend):
@@ -28,8 +29,8 @@ def test_resolved_mappo_sweep_and_sacred_arguments(family, task, limit, backend)
     assert fixed["tune_backend"] == "journal" and fixed["tune_machine"] == "omen"
     assert (fixed["tune_min_fraction"], fixed["tune_max_fraction"],
             fixed["tune_reduction_factor"]) == (.125, .5, 2)
-    assert base["hidden_dim" if family == "lbf" else "target_update_interval_or_tau"] == (
-        64 if family == "lbf" else 200)
+    assert base["hidden_dim"] == (64 if family == "lbf" else 128)
+    assert base["target_update_interval_or_tau"] == (200 if family == "vmas" else .01)
     search = {k: v for k, v in spec["parameters"].items() if k not in fixed}
     assert search == {
         "lr": {"distribution": "log_uniform_values", "min": .0001, "max": .001},
@@ -79,11 +80,23 @@ def test_reviewed_lbf_sweep_and_short_check():
     }
 
 
-@pytest.mark.parametrize("family,options,devices", [
-    ("vmas_dropout", {"energy_coeff": .001, "start_same_point": False}, [0, 1]),
-    ("vmas_dispersion", {"n_food": 4, "share_reward": False, "penalise_by_time": False}, [2, 3]),
+def test_reviewed_rware_sweep():
+    spec = config.load(config.HERE / "sweeps/mappo_rware.yaml")
+    values, base = verify.verify(spec)
+    assert spec == build("rware", horizon=40_000_000, seeds=(1000, 2000),
+                         machine="a4000", count=15)[0]
+    assert values["tune_backend"] == "journal"
+    assert values["test_interval"] == 1_000_000
+    assert values["use_rnn"] and values["standardise_rewards"]
+    assert not base["standardise_returns"]
+    assert values["common_reward"] and values["reward_scalarisation"] == "sum"
+
+
+@pytest.mark.parametrize("family,options", [
+    ("vmas_dropout", {"energy_coeff": .001, "start_same_point": False}),
+    ("vmas_dispersion", {"n_food": 4, "share_reward": False, "penalise_by_time": False}),
 ])
-def test_a4000_paper_sweeps(family, options, devices, capsys, monkeypatch):
+def test_reviewed_vmas_sweeps(family, options):
     path = config.HERE / "sweeps" / f"mappo_{family}.yaml"
     spec = config.load(path)
     values, base = verify.verify(spec)
@@ -99,12 +112,22 @@ def test_a4000_paper_sweeps(family, options, devices, capsys, monkeypatch):
     command = config.training_command("python", values, 1000)
     updates, _ = get_config_updates(command[5:])
     assert updates["env_args"] == args
+
+
+@pytest.mark.parametrize("family,devices", [
+    ("rware", [0, 1, 2, 3]),
+    ("vmas_dropout", [0, 1]),
+    ("vmas_dispersion", [2, 3]),
+])
+def test_a4000_agent_commands(family, devices, capsys, monkeypatch):
+    path = config.HERE / "sweeps" / f"mappo_{family}.yaml"
     monkeypatch.setenv("WANDB_PROJECT", config.PROJECT)
     verify.review(path, sweep_id="review123")
     agents = [line for line in capsys.readouterr().out.splitlines() if "wandb agent " in line]
-    assert len(agents) == 2
+    assert len(agents) == len(devices)
     for device, agent in zip(devices, agents):
         assert f"CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES={device} " in agent
+        assert "OMP_NUM_THREADS=1 MKL_NUM_THREADS=1" in agent
         assert "TUNING_MACHINE=a4000 " in agent and "/Marginal-Rewards/review123" in agent
 
 

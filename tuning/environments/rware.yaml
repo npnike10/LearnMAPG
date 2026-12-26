@@ -1,0 +1,5 @@
+env-config: gymma
+fixed:
+  env_args.key: rware:rware-tiny-4ag-v2
+  env_args.time_limit: 500
+  parallel_backend: subprocess

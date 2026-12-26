@@ -6,8 +6,9 @@ titan:  {devices: [null], threads: 1}
 a4000:
   devices: [null]
   threads: 1
-  # Keep the two independent VMAS sweeps on separate GPUs.
+  # RWARE uses all four GPUs. The two VMAS sweeps split them.
   devices_by_family:
+    rware: [0, 1, 2, 3]
     vmas_dropout: [0, 1]
     vmas_dispersion: [2, 3]
 europa: {devices: [null], threads: 1}
