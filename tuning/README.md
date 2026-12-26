@@ -4,7 +4,7 @@ Use **one remote tmux session per sweep on each participating host**, with a rev
 
 ## Quick start with a prepared YAML
 
-**If a matching YAML is already in [tuning/sweeps/](sweeps/), skip `tuning.prepare`.** A fresh clone includes both MAPPO sweeps for A4000, Dropout and Dispersion. You create the W&B sweep in step 2.
+**If a matching YAML is already in [tuning/sweeps/](sweeps/), skip `tuning.prepare`.** Steps 1–3 use the same tmux window, named `review`. Each agent gets its own window in step 4.
 
 ### 1. Start tmux on the training machine
 
@@ -15,7 +15,7 @@ cd ~/LearnMAPG
 tmux new-session -s tune-a -n review -c "$PWD"
 ```
 
-If the session already exists, [reattach](#4-detach-and-reconnect) and check its windows before starting anything else. Starting tmux on your laptop only protects the local shell. An agent already running outside tmux stays outside it.
+If the session already exists, [reattach](#5-detach-and-reconnect) and check its windows before starting anything else. An agent already running outside tmux stays outside it.
 
 In the new **review** window, run the following. For a fresh machine, first complete [one-time setup](#one-time-setup).
 
@@ -28,48 +28,63 @@ git rev-parse --short HEAD
 ls -1 tuning/sweeps/
 ```
 
-### 2. Review the YAML and create the W&B sweep once
+### 2. Verify the YAML in the review window
 
-Choose one production YAML from the list above. Use [Prepare a new sweep](#prepare-a-new-sweep) only if you need a new file or different settings. Files ending in `.example.yaml` are examples.
-
-Run the next command and enter the full relative path at the prompt, for example `tuning/sweeps/mappo_vmas_dropout.yaml`. For Dispersion, use `tuning/sweeps/mappo_vmas_dispersion.yaml` in its own tmux session.
+This example uses Dropout on A4000. For another sweep, change only the `CFG=` line to its production YAML, for example `CFG=tuning/sweeps/mappo_vmas_dispersion.yaml`. If you need a new file or different settings, [prepare a new sweep](#prepare-a-new-sweep) first.
 
 ```bash
-read -rp 'Sweep YAML path: ' CFG
-```
-
-```bash
+CFG=tuning/sweeps/mappo_vmas_dropout.yaml
 cat "$CFG"
 python -m tuning.verify "$CFG" && echo "Verification passed"
 ```
 
-Look for **Verification passed** on the last line. If it's missing, resolve the error before continuing. Verification runs offline. Confirm the representative task and its options, machine, reference horizon, evaluation interval, tuning seeds, number of configurations, search distributions, fixed and inherited settings, storage and devices. Check the project is `Marginal-Rewards` and the team is correct. Use `--final-seeds` with all proposed final seeds when known.
+Look for **Verification passed** on the last line. Check the task, horizon, evaluations, seeds, budget, search space, fixed settings, storage and devices. Resolve any mismatch before continuing. Verification runs offline. Use the commands below for launch.
 
-**After reviewing**, run the single printed `wandb sweep` command once. Leave `${WANDB_ENTITY:?}` exactly as printed. Bash reads the team from the environment you loaded in step 1. Save the short ID alongside the YAML path and Git revision. If the sweep already exists in W&B, skip creation and use its original ID.
+### 3. Create the sweep once in the review window
+
+**Already have a W&B sweep ID?** Skip the creation command and reuse that ID.
+
+For a new sweep, check the team and filename in the same window.
+
+```bash
+echo "$WANDB_ENTITY/Marginal-Rewards  $CFG"
+```
+
+If both are correct, run this **once**, exactly as written.
+
+```bash
+wandb sweep --entity "${WANDB_ENTITY:?}" --project Marginal-Rewards "${CFG:?}"
+```
+
+Copy the short ID at the end of the W&B sweep URL, after `/sweeps/`. Save it with the YAML path and Git revision. Run the next command, paste just that ID at the prompt and press Enter.
 
 ```bash
 read -rp 'Short W&B sweep ID: ' SWEEP_ID
 ```
 
+Print **only the agent commands** for that ID. This step starts nothing.
+
 ```bash
-python -m tuning.verify "$CFG" --sweep-id "$SWEEP_ID"
+python -m tuning.verify "$CFG" --sweep-id "${SWEEP_ID:?}" | grep 'wandb agent '
 ```
 
-The last lines give the agent commands with the ID filled in. Check the machine and GPU numbers, especially when sharing a host between sweeps.
+### 4. Start one agent per new window
 
-### 3. Launch one agent per window
+Copy the **first agent command** for your machine from `review`. For the prepared A4000 sweeps, expect two commands per sweep. Dropout uses GPUs 0 and 1. Dispersion uses GPUs 2 and 3 in a separate session with its own sweep ID.
 
-For each selected command, copy the complete line from the review window. Press `Ctrl+b`, release, then `c` to create a new window. Run the following from the repository root in that window.
+Press `Ctrl+b`, release, then press `c`. In the **new window**, run the following, adjusting the checkout path if needed.
 
 ```bash
+cd ~/LearnMAPG
 source results/tuning/venv/bin/activate
 source local.env
-tmux display-message -p 'Session #S, window #I'
 ```
 
-Paste and run **one** agent command. Leave it running. Press `Ctrl+b`, then `w` to select the review window and repeat for the next agent. Each agent trains both seeds together, then takes the next configuration. Omit `--count 1` for production. The sweep cap applies across all agents.
+Paste and run **one** copied command. Leave `${WANDB_ENTITY:?}` as printed. Press `Ctrl+b`, then `w`, select `review` and repeat step 4 with the next line. Each line runs once in a separate window.
 
-### 4. Detach and reconnect
+**Leave `--count` off production agent commands.** Each agent keeps requesting configurations. With `run_cap: 15`, the agents share 15 configurations total. Each configuration trains two seeds together. Adding `--count 1` stops that agent after one configuration.
+
+### 5. Detach and reconnect
 
 Confirm the expected parent and seed runs appear in W&B. Press `Ctrl+b`, release, then `d` to detach. Back in the remote shell, run `tmux ls` and confirm your named session is listed. You can disconnect SSH or sleep the laptop. The remote machine must stay running and retain its login sessions and any scheduler allocation.
 
@@ -82,7 +97,7 @@ tmux attach-session -t tune-a
 
 Use `Ctrl+b`, then `w` to switch windows. Detaching leaves jobs running. Closing an agent window, typing `exit` or interrupting a running agent can lose the trial. Keep the code, environment, presets and storage unchanged until the sweep finishes.
 
-### 5. Report the winner
+### 6. Report the winner
 
 Once all agents finish, return to the review window. If you replaced that shell, restore the environment and set `CFG` and `SWEEP_ID` again.
 
@@ -102,7 +117,7 @@ python -m wandb sweep --pause "${WANDB_ENTITY:?}/Marginal-Rewards/${SWEEP_ID:?}"
 
 1. Verify **PAUSED** in W&B. [Pausing](https://community.wandb.ai/t/hp-sweep-correct-way-to-stop-a-specific-agent-and-not-the-entire-sweep/1173) allows active pairs to finish. It does not checkpoint them. Keep the connection open until every active pair has finished or pruned and its parent has exited.
 2. Check the old agent terminals. Stop only idle agents still waiting for assignments. Confirm no old agents are polling before resuming.
-3. Follow steps 1–2 in tmux using the same checkout, revision, YAML, storage and sweep ID. **Skip sweep creation.** In the review window, resume once, then launch replacement agents using step 3.
+3. Follow steps 1–3 in tmux using the same checkout, revision, YAML, storage and sweep ID. **Skip sweep creation.** In the review window, resume once, then launch replacement agents using step 4.
 
 ```bash
 python -m wandb sweep --resume "${WANDB_ENTITY:?}/Marginal-Rewards/${SWEEP_ID:?}"
@@ -127,7 +142,7 @@ If `local.env` exports `WANDB_API_KEY` or you already have a saved W&B login on 
 
 ## Prepare a new sweep
 
-`tuning.prepare` generates a local YAML. If a matching file already exists, [go straight to step 2](#2-review-the-yaml-and-create-the-wb-sweep-once).
+`tuning.prepare` generates a local YAML. If a matching file already exists, [go straight to step 2](#2-verify-the-yaml-in-the-review-window).
 
 Review [protocol.yaml](protocol.yaml), the [algorithm preset](algorithms/), the [family preset](environments/) and [machine profiles](machines.yaml). The example below shows how the A4000 Dropout YAML was generated. For a new sweep, replace `mappo` and `vmas_dropout` with the preset filenames without `.yaml`, then enter the machine name, full reference horizon, two seeds and configuration count directly.
 
@@ -136,10 +151,10 @@ python -m tuning.prepare mappo vmas_dropout --machine a4000 \
   --horizon 5000000 --seeds 1000 2000 --count 15
 ```
 
-The default output is `tuning/sweeps/<algorithm>_<family>.yaml`. If that path contains different settings, choose a new path with `--output tuning/sweeps/my_sweep.yaml`. Return to step 2 and enter the path printed by `prepare`.
+Here `--count 15` sets the budget for the whole sweep. The default output is `tuning/sweeps/<algorithm>_<family>.yaml`. If that path contains different settings, choose a new path with `--output tuning/sweeps/my_sweep.yaml`. Return to step 2 and set `CFG` to the path printed by `prepare`.
 
 - Choose the representative task, T, configuration count (10 or 15) and tuning seeds before comparing algorithms. Match these within each family. Pass `--compare other.yaml` to verification to compare the task, evaluation settings, seeds and budget.
-- Reuse the same seed pair across configurations. Reserve disjoint blocks of ten seeds for independent runs because subprocess worker i uses seed + i. Keep final seeds independent of tuning.
+- Reuse the same seed pair across configurations. Reserve disjoint blocks of ten seeds for independent runs because subprocess worker i uses seed + i. Keep final seeds independent of tuning. Once you know the final seeds, add `--final-seeds` followed by those seeds to the step 2 verification command.
 - T must be divisible by 40. Each interval must fit a full rollout. Review schedules tied to T or absolute steps. Learners retain the full reference T during tuning.
 - For a new family, declare its task options in an EPyMARL environment config, supply the environment preset and add the algorithm's family entry. Document schedule behavior. Family-specific fixed and search entries override algorithm settings. Keep fixed and tuned fields disjoint.
 
