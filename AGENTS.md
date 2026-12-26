@@ -49,7 +49,10 @@
 - Keep test-only environments, their adapters, and their configurations out of Git.
 - Give each study an ignored `results/<study>/` directory for prototypes, ad hoc tests, internal reports, numerical results, logs, and model weights. Keep existing and future plots in their agreed locations, including `results/plots/` for the shared gallery.
 - Keep shared exclusions in `.gitignore` consistent across active branches and machines.
+- Use separate branches and worktrees for concurrent editing tasks. Never switch branches in another agent’s active worktree.
+- Coordinate updates to shared branches. Have one agent integrate changes at a time, fetching and reconciling the latest remote changes before integration.
 - Stage explicit paths. Review the staged diff before committing and every outgoing commit before pushing. Check tracked files for embedded results and dependencies on local files.
+- After pushing, verify that the local and remote branch tips match and that all intended changes are present.
 - Verify the revision and local changes in use on each machine. Propagate relevant updates before new runs.
 - Retire temporary branches and worktrees after checking for active jobs, references, and unique files, including ignored files.
 
