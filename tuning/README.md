@@ -50,3 +50,5 @@ Run the copied command as printed. Use `Ctrl+b`, then `w` to return to `review`.
 Once agents are running, press `Ctrl+b`, then `d`. For another sweep, repeat with a new name, YAML and ID.
 
 Reconnect with `tmux attach -t tune-dispersion`.
+
+**Best parameters** are saved automatically in `results/tuning/best_params.json` by algorithm and environment family when the sweep finishes.

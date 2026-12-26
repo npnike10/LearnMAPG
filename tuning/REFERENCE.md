@@ -26,13 +26,17 @@ If `local.env` exports `WANDB_API_KEY` or you already have a saved W&B login on 
 
 ## Report the winner
 
-Once all agents finish, return to the review window. If you replaced that shell, restore the environment and set `CFG` and `SWEEP_ID` again.
+The last agent updates `results/tuning/best_params.json` with the tuned values and W&B sweep and run IDs. It ranks the saved Optuna scores once all slots finish or prune. A new completed sweep replaces that algorithm and family's entry. Failed or incomplete sweeps leave the file unchanged.
+
+The file is local to the finishing machine. To share one file, set `TUNING_BEST_PARAMS` to a common JSON path on a filesystem that supports file locks and atomic rename.
+
+For an optional audit or to fill a missing entry from a prior sweep, run this in the review window.
 
 ```bash
 python -m tuning.report "${CFG:?}" "${SWEEP_ID:?}"
 ```
 
-The report checks the paired scores and writes `results/tuning/epymarl-<id>.json`. Add `--final-seeds` followed by your chosen final seeds to check independence and print the final training commands. Review those separately before starting them.
+The audit rechecks scores from stored evaluation curves and writes `results/tuning/epymarl-<id>.json`. It preserves existing entries in `best_params.json`. Add `--final-seeds` followed by your chosen final seeds to check independence and print the final training commands. Review those separately before starting them.
 
 ## Recover a sweep started outside tmux
 

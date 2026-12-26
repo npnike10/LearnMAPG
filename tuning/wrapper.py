@@ -9,10 +9,11 @@ import uuid
 
 import optuna
 
+from .best import save_best, select_winner
 from .config import METRIC, PROJECT, ROOT, RUNG_INDICES, check_sample, revision, training_command
 from .pair import run_pair
 from .scoring import score_pair
-from .storage import run_trial
+from .storage import read_study, run_trial
 from .verify import profiles
 
 
@@ -43,7 +44,7 @@ def child_environment(parent, run_id, seed):
 
 def execute(parent):
     values = dict(parent.config)
-    check_sample(values)
+    spec = check_sample(values)
     if parent.project != PROJECT or not parent.entity:
         raise ValueError(f"Require a W&B entity and project {PROJECT}")
     machine = os.environ.get("TUNING_MACHINE")
@@ -95,6 +96,15 @@ def execute(parent):
                            "decisions": result["decisions"]})
     if result["state"] == "COMPLETE":
         parent.log({METRIC: result["final_auc"], "final_mean_return": scores[-1]["mean_return"]})
+    # The last agent can finish with a prune. Never fail an already recorded
+    # trial because its optional local summary could not be written.
+    try:
+        winner = select_winner(spec, read_study(**storage))
+        if winner is not None:
+            save_best(ROOT, spec, parent.sweep_id, winner["metadata"])
+    except Exception as exc:
+        print(f"Warning: could not update best_params.json for {parent.sweep_id}: {exc}",
+              file=sys.stderr)
     return result
 
 

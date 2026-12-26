@@ -1,6 +1,8 @@
 """Offline end-to-end tests with no W&B API calls or policy training."""
 
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+import json
 import shlex
 import sys
 from types import SimpleNamespace
@@ -9,7 +11,7 @@ import pytest
 
 pytest.importorskip("optuna")
 
-from tuning import report, wrapper
+from tuning import best, report, wrapper
 from tuning.config import METRIC, PROJECT, build, constants
 from tuning.storage import read_study
 
@@ -47,6 +49,7 @@ def parent(spec, index):
 def test_two_children_per_trial_to_winner(monkeypatch, tmp_path):
     monkeypatch.setattr(wrapper, "ROOT", tmp_path)
     monkeypatch.delenv("TUNING_JOURNAL_DIR", raising=False)
+    monkeypatch.delenv("TUNING_BEST_PARAMS", raising=False)
     monkeypatch.setattr(wrapper, "revision", lambda: "mock-revision")
     monkeypatch.setenv("TUNING_MACHINE", "omen")
     monkeypatch.setenv("TUNING_STORAGE_URL", "private")
@@ -58,7 +61,9 @@ def test_two_children_per_trial_to_winner(monkeypatch, tmp_path):
         sys.executable, "-c", CHILD, str(seed), str(10 - round(params["lr"] * 10000))])
     records = []
     child_ids = set()
+    index = tmp_path / "results/tuning/best_params.json"
     for i in range(10):
+        assert not index.exists()
         run = parent(spec, i)
         result = wrapper.execute(run)
         records.append(result)
@@ -70,6 +75,10 @@ def test_two_children_per_trial_to_winner(monkeypatch, tmp_path):
         assert published == expected
     assert len(child_ids) == 20
     assert any(r["state"] == "PRUNED" for r in records)
+    assert json.loads(index.read_text()) == {"mappo": {"lbf": {
+        "sweep_id": "mock123", "run_id": "parent0",
+        "lr": .0001, "entropy_coef": .009, "q_nstep": 5, "eps_clip": .2,
+    }}}
     stored = read_study(**wrapper.study_options("mock123", constants(spec)))
     assert records == stored
     summary = report.summarize(spec, stored)
@@ -89,6 +98,42 @@ def test_two_children_per_trial_to_winner(monkeypatch, tmp_path):
     changed[0]["protocol_id"] = "other"
     with pytest.raises(ValueError, match="Mixed protocols"):
         report.summarize(spec, changed)
+    # A pruned last finisher must still trigger selection. Ties prefer the lower trial number.
+    tied = deepcopy(stored)
+    for row in tied:
+        if row["state"] == "COMPLETE":
+            row["final_auc"] = row["result_data"]["scores"][-1]["mean_auc"] = -1
+    tied.sort(key=lambda t: (t["state"], -t["trial_number"]))
+    assert tied[-1]["state"] == "PRUNED"
+    assert best.select_winner(spec, tied)["trial_number"] == 0
+    tied[0]["result_data"]["scores"][-1]["cutoff"] = 5000
+    with pytest.raises(ValueError, match="final score"):
+        best.select_winner(spec, tied)
+
+
+def test_best_params_concurrent_sweeps_and_retuning(monkeypatch, tmp_path):
+    path = tmp_path / "shared" / "best.json"
+    monkeypatch.setenv("TUNING_BEST_PARAMS", str(path))
+    spec, _ = build("mappo", "lbf", 40000, [101, 201], machine="omen")
+
+    def save(algorithm, family, sweep, replace=True):
+        params = dict(parent(spec, 0).config, tune_algorithm=algorithm, tune_family=family)
+        best.save_best(tmp_path, spec, sweep, dict(parent_run_id="p", params=params), replace=replace)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        jobs = [pool.submit(save, alg, family, "first") for alg, family in
+                [("mappo", "lbf"), ("mappo", "vmas_dropout"), ("other", "lbf")]]
+        for job in jobs:
+            job.result()
+    save("mappo", "lbf", "retune")
+    save("mappo", "lbf", "old", replace=False)
+    data = json.loads(path.read_text())
+    assert data["mappo"]["lbf"]["sweep_id"] == "retune"
+    assert data["mappo"]["vmas_dropout"]["sweep_id"] == data["other"]["lbf"]["sweep_id"] == "first"
+    path.write_text("invalid")
+    with pytest.raises(json.JSONDecodeError):
+        save("mappo", "lbf", "another")
+    assert path.read_text() == "invalid"
 
 
 def test_final_commands_have_independent_seeds_and_no_pruning():

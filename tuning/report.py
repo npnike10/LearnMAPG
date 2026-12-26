@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import shlex
 
+from .best import save_best, select_winner
 from .config import ROOT, RUNG_INDICES, check_sample, check_seeds, load, train_settings, training_command
 from .scoring import score_pair
 from .storage import read_study
@@ -18,18 +19,14 @@ def summarize(spec, trials):
     counts = Counter(t["state"] for t in trials)
     report = dict(status="INCOMPLETE", expected=spec["run_cap"], states=dict(counts),
                   training_steps=None, trials=trials, winner=None)
-    if (len(trials) != spec["run_cap"] or set(counts) - {"COMPLETE", "PRUNED"}
-            or not counts["COMPLETE"]):
+    best = select_winner(spec, trials)
+    if best is None:
         return report
-    if len({t["protocol_id"] for t in trials}) != 1:
-        raise ValueError("Mixed protocols")
-    parents = set()
     steps = 0
     for t in trials:
         meta = t["metadata"]
-        if meta["parent_run_id"] in parents or check_sample(meta["params"]) != spec:
-            raise ValueError("Repeated parent or mismatched sweep")
-        parents.add(meta["parent_run_id"])
+        if check_sample(meta["params"]) != spec:
+            raise ValueError("Mismatched sweep")
         data = t["result_data"]
         complete = t["state"] == "COMPLETE"
         decisions = t["decisions"]
@@ -53,9 +50,6 @@ def summarize(spec, trials):
         if scores != data["scores"] or t["final_auc"] != (scores[-1]["mean_auc"] if complete else None):
             raise ValueError("Stored scores do not match raw curves")
         steps += sum(scores[-1]["actual_steps"])
-    # Resolve ties by trial number, independent of finishing order.
-    best = max((t for t in trials if t["state"] == "COMPLETE"),
-               key=lambda t: (t["final_auc"], -t["trial_number"]))
     report["status"] = "COMPLETE"
     report["training_steps"] = steps
     report["winner"] = dict(parent_run_id=best["metadata"]["parent_run_id"],
@@ -91,6 +85,8 @@ def main():
     if report["winner"] is None:
         raise SystemExit("INCOMPLETE: review missing, failed or interrupted trials before selection.")
     winner = report["winner"]
+    # An audit of an older sweep must not replace a newer selection.
+    save_best(ROOT, spec, args.sweep_id, winner, replace=False)
     print(f"Actual training steps: {report['training_steps']}")
     print(f"Winner {winner['parent_run_id']} | AUC {winner['final_mean_auc']} | "
           f"average return {winner['mean_return']}")
