@@ -287,36 +287,13 @@ or `test_pogema_avg_throughput_mean` for repeated goals.
 
 ## Experiments in Jumanji Cleaner
 
-Install [Cleaner-v0](https://instadeepai.github.io/jumanji/environments/cleaner/)
-in a separate EPyMARL environment. The optional CPU JAX stack was tested with
-Python 3.12 and Jumanji 1.1.2.
-
 ```sh
-python -m pip install -r requirements-jumanji.txt
+python -m pip install -r requirements-jumanji.txt  # One-time setup
 python src/main.py --config=mappo --env-config=jumanji_cleaner with seed=42
-python src/main.py --config=qmix --env-config=jumanji_cleaner with seed=42
 ```
 
-The [config](src/config/envs/jumanji_cleaner.yaml) uses three agents in a
-random 10×10 maze. Set `env_args.size` (square grids only), `env_args.num_agents`,
-`env_args.time_limit` (defaults to size squared) and `env_args.penalty_per_timestep`
-to change the task. Each newly cleaned tile adds one to the team reward, with
-a single penalty of 0.5 per step by default. Use `common_reward=True`.
-Completion, an invalid move and Cleaner's own deadline are terminal.
-Use a policy that respects action masks. LICA's current Gumbel selector
-can sample blocked moves.
-
-Actors see [Mava's four map channels](https://github.com/instadeepai/Mava/blob/develop/mava/wrappers/jumanji.py#L463-L527)
-for dirt, walls, agent counts and their own location. The centralized state
-uses the first three. Both include elapsed steps divided by the time limit.
-The simulator supplies the four movement masks. Evaluation logs team return,
-`test_won_episode_mean`, `test_num_dirty_tiles_mean` and `test_ratio_dirty_tiles_mean`.
-
-The episode runner uses one maze. The parallel runner batches `batch_size_run`
-mazes in one process. JAX compiles on the first reset and step. PyTorch keeps
-its configured training device. Each world has a reproducible sequence of
-mazes shared by training and evaluation. Large grids can require substantial
-replay memory. Cleaner currently supports team-reward experiments without GT oracles.
+Replace `mappo` with another supported algorithm, such as `qmix`.
+The [Cleaner config](src/config/envs/jumanji_cleaner.yaml) handles CPU batching automatically.
 
 ## Registering and Running Experiments in Custom Environments
 
