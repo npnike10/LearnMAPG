@@ -1,0 +1,8 @@
+# Optional Cleaner simulator and CPU JAX stack, tested on Python 3.12.
+jumanji==1.1.2
+jax[cpu]==0.6.2
+jaxlib==0.6.2
+chex==0.1.90
+esquilax==2.1.0
+dm-env==1.6
+dm-tree==0.1.9
