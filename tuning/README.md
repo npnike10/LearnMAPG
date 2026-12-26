@@ -115,10 +115,11 @@ tmux -V
 python -m venv --system-site-packages results/tuning/venv
 source results/tuning/venv/bin/activate
 python -m pip install -r tuning/requirements.txt
-python -m wandb login
 ```
 
-Set `WANDB_ENTITY` and `WANDB_PROJECT=Marginal-Rewards` in your private `local.env`. Keep credentials out of Git. Use the shell environment for logging settings. Editing training defaults changes the protocol ID.
+If `local.env` is missing, copy `local.env.example` to `local.env`. Set `WANDB_ENTITY` and `WANDB_PROJECT=Marginal-Rewards` there to select the destination. Run `source local.env` in the review window and each new agent window.
+
+If `local.env` exports `WANDB_API_KEY` or you already have a saved W&B login on this host, skip login. Otherwise run `python -m wandb login` once under your account on this host. Keep credentials out of Git. Editing training defaults changes the protocol ID.
 
 ## Prepare a new sweep
 
