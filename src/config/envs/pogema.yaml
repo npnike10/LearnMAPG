@@ -1,0 +1,26 @@
+env: "pogema"
+
+env_args:
+  key: "random"  # Task label for logs and checkpoints
+  time_limit: 128
+  num_agents: 4
+  size: 8
+  density: 0.4
+  obs_radius: 3
+  observation_type: "default"  # default, POMAPF, MAPF
+  on_target: "finish"  # finish, nothing, restart
+  collision_system: "priority"  # priority, block_both, soft
+  width: null
+  height: null
+  map: null
+  agents_xy: null
+  targets_xy: null
+  possible_agents_xy: null
+  possible_targets_xy: null
+
+test_nepisode: 100
+test_interval: 50000
+log_interval: 50000
+runner_log_interval: 10000
+learner_log_interval: 10000
+t_max: 2050000

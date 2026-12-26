@@ -1,0 +1,2 @@
+# Optional public simulator, tested with Python 3.12.
+pogema @ git+https://github.com/Cognitive-AI-Systems/pogema.git@4e900354fa63796363db820174781d526a714680
