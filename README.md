@@ -87,6 +87,7 @@ python src/main.py --config=pac_ns --env-config=gymma with env_args.time_limit=1
   - [Benchmark Paper Experiments](#benchmark-paper-experiments)
   - [Experiments in SMACv2 and SMAClite](#experiments-in-smacv2-and-smaclite)
   - [Experiments in PettingZoo and VMAS](#experiments-in-pettingzoo-and-vmas)
+  - [Experiments in POGEMA](#experiments-in-pogema)
   - [Registering and Running Experiments in Custom Environments](#registering-and-running-experiments-in-custom-environments)
 - [Experiment Configurations](#experiment-configurations)
 - [Run a hyperparameter search](#run-a-hyperparameter-search)
@@ -248,6 +249,40 @@ use `--config=marginal_mappo_gt_vmas`, `--config=drmappo_gt_vmas` or
 The [native VMAS guide](docs/VMAS.md) covers rollout sizes, reset and collision
 differences, episode handling, and verification. The generic parallel runner
 defaults to subprocess execution.
+
+## Experiments in POGEMA
+
+Install the [pinned public simulator](https://github.com/Cognitive-AI-Systems/pogema/tree/4e900354fa63796363db820174781d526a714680)
+in a separate EPyMARL environment. This optional dependency uses NumPy 2,
+Gymnasium 1.2.3 or newer and Pydantic 2.12.5 or newer.
+
+```sh
+python -m pip install -r requirements-pogema.txt
+python src/main.py --config=mappo --env-config=pogema with seed=42
+python src/main.py --config=qmix --env-config=pogema with env_args.size=16 env_args.num_agents=8
+```
+
+The [environment config](src/config/envs/pogema.yaml) starts with four agents
+on a random 8×8 grid. Use `env_args.map` for a custom grid (at least 2×2)
+and `env_args.key` to label the task. Each worker draws a reproducible sequence
+of scenarios. Training and evaluation share that sequence. Check replay memory
+before increasing the team size or observation radius with a large buffer.
+
+| Option | Behavior |
+| --- | --- |
+| `on_target=finish` | Each agent earns one reward on arrival and disappears. Its slot can only wait while teammates finish. |
+| `on_target=nothing` | Each agent earns one reward when everyone occupies their goals together. |
+| `on_target=restart` | Each arrival earns one reward and assigns another goal. Fixed targets require a sequence per agent. |
+| `collision_system` | POGEMA resolves moves with `priority` (default), `block_both` or `soft`. |
+| `observation_type` | `default` and `POMAPF` give local views. `MAPF` also exposes global map information to actors. Centralized critics can use POGEMA's full state in every mode. |
+
+EPyMARL sums rewards by default. Use `reward_scalarisation=mean` to average
+them or `common_reward=False` for learners that support individual rewards.
+`env_args.time_limit` sets POGEMA's `max_episode_steps`. A cutoff preserves
+the final observation for bootstrapping. Team completion takes precedence.
+The runner logs POGEMA's metrics separately, including `test_pogema_isr_mean`
+(fraction of agents successful), `test_pogema_csr_mean` (team success rate)
+or `test_pogema_avg_throughput_mean` for repeated goals.
 
 ## Registering and Running Experiments in Custom Environments
 
