@@ -10,7 +10,7 @@ method: random
 metric:
   name: final_mean_auc
   goal: maximize
-run_cap: 10
+run_cap: 15
 parameters:
   config:
     value: mappo_lbf
@@ -23,7 +23,7 @@ parameters:
   tune_seed_b:
     value: 2000
   tune_count:
-    value: 10
+    value: 15
   tune_backend:
     value: journal
   tune_machine:
@@ -51,9 +51,9 @@ parameters:
   epochs:
     value: 4
   use_rnn:
-    value: false
+    value: true
   standardise_rewards:
-    value: false
+    value: true
   test_initial:
     value: true
   test_final:
@@ -101,4 +101,4 @@ parameters:
     - 0.05
     - 0.2
   tune_id:
-    value: d25ed94e8ae3a9aad1ea22ea1fe257b011b4ce84fbd8c956ab8b2f9acdbb7773
+    value: ec6b23ccab8874690085dfc73b408de9218e9352080709a9dc5bcd77c973c91d
