@@ -1,0 +1,16 @@
+env: "jumanji"
+parallel_backend: "jumanji"
+
+env_args:
+  key: "Cleaner-v0"
+  size: 10
+  num_agents: 3
+  time_limit: null  # Cleaner defaults to size squared
+  penalty_per_timestep: 0.5
+
+test_nepisode: 100
+test_interval: 50000
+log_interval: 50000
+runner_log_interval: 10000
+learner_log_interval: 10000
+t_max: 2050000

@@ -43,10 +43,17 @@ def pogema_fn(**kwargs) -> MultiAgentEnv:
     return PogemaWrapper(**kwargs)
 
 
+def jumanji_fn(**kwargs) -> MultiAgentEnv:
+    from .jumanji_wrapper import JumanjiWrapper
+
+    return JumanjiWrapper(**kwargs)
+
+
 REGISTRY = {}
 REGISTRY["smaclite"] = smaclite_fn
 REGISTRY["gymma"] = gymma_fn
 REGISTRY["pogema"] = pogema_fn
+REGISTRY["jumanji"] = jumanji_fn
 
 
 # registering both smac and smacv2 causes a pysc2 error

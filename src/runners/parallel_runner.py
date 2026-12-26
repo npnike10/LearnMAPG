@@ -22,6 +22,10 @@ class ParallelRunner:
             from .vmas_backend import VMASBackend
 
             self.backend = VMASBackend(args)
+        elif backend == "jumanji":
+            from .jumanji_backend import JumanjiBackend
+
+            self.backend = JumanjiBackend(args)
         else:
             raise ValueError(f"Unknown parallel_backend: {backend}")
         self.ps = getattr(self.backend, "ps", [])
