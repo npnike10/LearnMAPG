@@ -287,11 +287,9 @@ python src/main.py --config=dae_mappo_gt --env-config=gymma with \
 
 # Run a hyperparameter search
 
-For the cooperative MARL paper, use the [paired-seed W&B and Optuna workflow](tuning/README.md).
-Prepare and verify a standalone search YAML, then start the sweep and agents manually.
-The paper project is `Marginal-Rewards`. The [LBF sweep](tuning/sweeps/mappo_lbf.yaml)
-uses a 10M reference horizon on TITAN. The [VMAS Dropout example](tuning/sweeps/mappo_vmas.example.yaml)
-uses illustrative settings.
+For the cooperative MARL paper, use the [paired-seed W&B and Optuna guide](tuning/README.md).
+On the training host, open a tmux session for each sweep. Review the [sweep YAML](tuning/sweeps/)
+before creating the sweep in `Marginal-Rewards`. Start each agent manually in its own tmux window.
 
 ## EPyMARL grid search
 

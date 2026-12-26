@@ -63,6 +63,7 @@
 ## Paper tuning
 
 - Use [the tuning guide](tuning/README.md) and the `Marginal-Rewards` W&B project. Prepare and verify a standalone sweep YAML for user review. Leave sweep creation, agent startup, hardware qualification and training launches to the user.
+- For remote launch instructions, start with tmux on the training host. Use one session per sweep and one window per agent. Include how to detach and reattach without launching duplicate agents.
 - Before each new algorithm or family, discuss the representative task, reference horizon T, matched configuration budget, search distributions, fixed settings and seed blocks. Evaluate original team performance. Keep tuning and final seed blocks disjoint.
 - Explicitly review horizon-dependent behaviour, including reward mixing, warmup and freezing in learned marginal methods, entropy or learning-rate schedules and epsilon annealing in QMIX. Check the actual code, including schedules expressed in absolute steps. Keep the full T semantics when tuning ends early. Discuss any later horizon extensions and schedule changes before running them.
 - Keep the two seeds of a configuration on one host. Record the revision, settings, actual training steps and asynchronous decisions. Treat failed, duplicate, interrupted and incomplete studies as requiring review. Never silently replace a configuration or promote a partial result.
