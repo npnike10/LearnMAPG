@@ -16,6 +16,8 @@ TRAIN = ROOT / "src/config"
 PROJECT = "Marginal-Rewards"
 METRIC = "final_mean_auc"
 RUNG_INDICES = (5, 10, 20)
+# Never use these POGEMA instances for tuning or periodic evaluation.
+POGEMA_HOLDOUT = range(2_000_000, 2_001_000)
 
 
 def load(path):
@@ -146,6 +148,12 @@ def build(algorithm, family, horizon, seeds, *, count=None, machine=None):
                     tune_machine=machine or "distributed", tune_intervals=40,
                     tune_min_fraction=0.125, tune_max_fraction=0.5, tune_reduction_factor=2)
     metadata["env-config"] = env["env-config"]
+    lifelong = base["env"] == "pogema" and base.get("env_args.map_generator") == "toolbox_random"
+    if lifelong:
+        if any(k == "env_args" or k.startswith("env_args.") for k in fixed.keys() | search.keys()):
+            raise ValueError("Use the shared environment preset without env_args overrides")
+        if "test_seed" not in base:
+            raise ValueError("The shared POGEMA preset must define the final test_seed")
     if "test_seed" in base:
         # Fixed scenario blocks use the tuning override and the final task default.
         tuning_start, final_start = fixed.get("test_seed"), base["test_seed"]
@@ -155,6 +163,12 @@ def build(algorithm, family, horizon, seeds, *, count=None, machine=None):
         if abs(tuning_start - final_start) < n:
             raise ValueError("Overlapping tuning and final evaluation seed blocks")
         metadata["tune_final_test_seed"] = final_start
+        if lifelong:
+            if any(s < POGEMA_HOLDOUT.stop and s + n > POGEMA_HOLDOUT.start
+                   for s in (tuning_start, final_start)):
+                raise ValueError("Evaluation seed blocks overlap the reserved POGEMA holdout")
+            metadata["tune_holdout_test_seed"] = POGEMA_HOLDOUT.start
+            metadata["tune_holdout_episodes"] = len(POGEMA_HOLDOUT)
     params = {k: {"value": v} for k, v in {**metadata, **fixed}.items()}
     params.update(search)
     spec = dict(name=f"{algorithm}_{family}", project=PROJECT, program="tuning/wrapper.py",

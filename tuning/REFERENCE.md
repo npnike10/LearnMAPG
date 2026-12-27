@@ -76,6 +76,13 @@ Here `--count 15` sets the budget for the whole sweep. The default output is `tu
 
 ### POGEMA Lifelong Random
 
+For the paper, follow the [launch checklist](README.md) on Europa with
+`CFG=tuning/sweeps/mappo_pogema_lifelong_random_8.yaml`. Tune once on 8 agents
+at T = 10M. Use the winning `tuning.report --final-seeds` commands for final
+training on 8, 16 and 32 agents, changing only `--env-config` to the matching
+shared preset for each task. Keep the other command arguments, including
+`target_update_interval_or_tau=0.01`.
+
 Use [the POGEMA dependencies](../README.md#experiments-in-pogema) in the tuning environment. Choose `pogema_lifelong_random_8`, `pogema_lifelong_random_16` or `pogema_lifelong_random_32` for both the family and `--env-config`. Each uses MAPPO’s general `mappo` preset and needs no `env_args` overrides. Agree on the host, two tuning seeds, budget and full T first. T must be divisible by 40 and at least 102,400 steps so each interval fits a 10 × 256 rollout.
 
 ```bash
@@ -84,7 +91,15 @@ python -m tuning.prepare mappo "$TASK" --machine "$HOST" \
 python -m tuning.verify "tuning/sweeps/mappo_${TASK}.yaml"
 ```
 
-Every checkpoint, algorithm and configuration uses the same 100 evaluation instances within each phase. Episode `i` uses `test_seed + i` (zero-based) for the Toolbox map and POGEMA’s native starts and goal sequence. Tuning uses **0–99**. Final runs use **1,000,000–1,000,099**. To change the ranges before preparing a sweep, set `test_seed` in the [tuning family](environments/) and [final environment preset](../src/config/envs/). Verification checks for overlap. Use `tuning.report --final-seeds` with the sweep and ID to generate final commands with the final block restored.
+Every checkpoint, method and training seed uses the same 100 evaluation cases within a phase. In batch `b`, worker `w` uses `test_seed + 10*b + w` (zero-based) for the map, starts and goal sequence. Verification checks that all three seed ranges are disjoint.
+
+| Use | Evaluation seeds | Episodes |
+| --- | --- | --- |
+| Tuning | 0–99 | 100 |
+| Final training | 1,000,000–1,000,099 | 100 |
+| Reserved for optional end-of-training evaluation | 2,000,000–2,000,999 | 1,000 |
+
+The reserved cases are excluded from tuning, selection and periodic evaluation. If you plan to evaluate the final policy later, arrange to save the last update before starting final training. The default 5M save interval misses it at T = 10M with 2,560-step rollouts.
 
 Training draws fresh scenarios independently. Episode `j` uses `(seed + 1) * 2**30 + j`, where `j = t_env // 256 + worker_index` at reset. Keep the same run seeds across tuning configurations and reserve separate final run seeds. Score original team return (`test_return_mean`).
 

@@ -132,11 +132,11 @@ def test_same_100_scenarios_across_algorithms_seeds_and_checkpoints(base, monkey
         assert len(runner.logger.stats["test_return_mean"]) == 1
 
 
-@pytest.mark.parametrize("runner_name,size", [("episode", 1), ("parallel", 2)])
+@pytest.mark.parametrize("runner_name,size", [("episode", 1), ("parallel", 2), ("parallel", 10)])
 @torch.no_grad()
 def test_training_instances_and_policy_draws_independent_of_evaluation(runner_name, size):
     args = settings()
-    args.runner, args.batch_size_run, args.test_nepisode = runner_name, size, 4
+    args.runner, args.batch_size_run, args.test_nepisode = runner_name, size, max(4, 2 * size)
     args.env_args["time_limit"] = 3
     base = (args.seed + 1) * 2**30
     with rollout(args) as (runner, _):

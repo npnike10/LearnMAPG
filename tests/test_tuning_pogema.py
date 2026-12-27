@@ -13,6 +13,25 @@ def build(n=8):
     return config.build("mappo", family, 1_000_000, [101, 201], machine="omen")
 
 
+def test_reviewed_europa_sweep(capsys, monkeypatch):
+    path = config.HERE / "sweeps/mappo_pogema_lifelong_random_8.yaml"
+    spec = config.load(path)
+    assert spec == config.build("mappo", "pogema_lifelong_random_8", 10_000_000,
+                                [1000, 2000], count=15, machine="europa")[0]
+    values, base = verify.verify(spec)
+    assert values["batch_size_run"] == base["batch_size"] == base["buffer_size"] == 10
+    assert values["test_interval"] == 250_000 and values["test_nepisode"] == 100
+    assert values["target_update_interval_or_tau"] == .01
+    assert values["use_rnn"] and values["standardise_rewards"] and not base["standardise_returns"]
+    assert not any(k.startswith("env_args.") for k in spec["parameters"])
+    monkeypatch.setenv("WANDB_PROJECT", config.PROJECT)
+    verify.review(path, sweep_id="review123")
+    output = capsys.readouterr().out
+    assert "TUNING_MACHINE=europa " in output
+    assert "src/config/envs/pogema_lifelong_random_8.yaml" in output
+    assert "2000000–2000999" in output
+
+
 @pytest.mark.parametrize("n", [8, 16, 32])
 def test_pogema_tuning_preserves_task(n):
     spec, base = build(n)
@@ -22,6 +41,8 @@ def test_pogema_tuning_preserves_task(n):
     assert base["env"] == "pogema"
     assert base["test_seed"] == values["tune_final_test_seed"] == 1_000_000
     assert values["test_seed"] == 0
+    assert values["tune_holdout_test_seed"] == 2_000_000
+    assert values["tune_holdout_episodes"] == 1000
     assert values["test_nepisode"] == base["test_nepisode"] == 100
     assert values["parallel_backend"] == base["parallel_backend"] == "subprocess"
     assert values["common_reward"] and values["reward_scalarisation"] == "sum"
@@ -38,8 +59,8 @@ def test_pogema_tuning_preserves_task(n):
         command = config.training_command("python", sample, seed)
         updates, _ = get_config_updates(command[5:])
         assert (updates["seed"], updates["test_seed"]) == (seed, 0)
-        assert "env_args" not in updates and "tune_final_test_seed" not in updates
-    for key in ("test_seed", "tune_final_test_seed"):
+        assert "env_args" not in updates and not any(k.startswith("tune_") for k in updates)
+    for key in ("test_seed", "tune_final_test_seed", "tune_holdout_test_seed", "tune_holdout_episodes"):
         with pytest.raises(ValueError, match=key):
             verify.compare(values, {**values, key: 3000})
 
@@ -48,6 +69,27 @@ def test_pogema_tuning_preserves_task(n):
 def test_evaluation_blocks_must_be_disjoint_and_reserved(monkeypatch, tuning, final):
     set_evaluation_seeds(monkeypatch, tuning, final)
     with pytest.raises(ValueError, match="evaluation seed blocks"):
+        build()
+
+
+@pytest.mark.parametrize("tuning,final", [(1_999_901, 0), (0, 2_000_999)])
+def test_holdout_overlap_is_rejected_even_for_one_episode(monkeypatch, tuning, final):
+    set_evaluation_seeds(monkeypatch, tuning, final)
+    with pytest.raises(ValueError, match="holdout"):
+        build()
+
+
+def test_task_overrides_are_rejected(monkeypatch):
+    original = config.load
+
+    def load(path):
+        data = original(path)
+        if path.parent.name == "environments":
+            data["fixed"]["env_args.num_agents"] = 16
+        return data
+
+    monkeypatch.setattr(config, "load", load)
+    with pytest.raises(ValueError, match="env_args"):
         build()
 
 
