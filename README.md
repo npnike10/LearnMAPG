@@ -299,7 +299,8 @@ Choose `pogema_lifelong_random_8`, `pogema_lifelong_random_16` or
 `pogema_lifelong_random_32`. Each uses fresh 21×21 training maps, 88 obstacles,
 soft collisions and 256 steps. Every evaluation repeats 100 scenarios starting at
 `test_seed=1000000` for final runs or `test_seed=0` for
-[tuning](tuning/REFERENCE.md#pogema-lifelong-random).
+[tuning](tuning/REFERENCE.md#pogema-lifelong-random). See the
+[reproduction guide](docs/reproduction.md#pogema-lifelong-random) for the paper setup and metrics.
 
 ## Experiments in Jumanji Cleaner
 

@@ -65,6 +65,7 @@
 
 ## Paper tuning
 
+- Keep the [reproduction guide](docs/reproduction.md) and paper appendix aligned on each environment’s task, observations, rewards, episode boundaries, seeds and metrics. For the public release, include the exact final commands, settings and versions so readers can reproduce the runs without internal tooling or W&B history.
 - Use [the tuning guide](tuning/README.md) and the `Marginal-Rewards` W&B project. Prepare and verify a standalone sweep YAML for user review. Leave sweep creation, agent startup, hardware qualification and training launches to the user.
 - For remote launch instructions, start with tmux on the training host. Use one session per sweep and one window per agent. Include how to detach and reattach without launching duplicate agents.
 - Before each new algorithm or family, discuss the representative task, reference horizon T, matched configuration budget, search distributions, fixed settings and seed blocks. Evaluate original team performance. Keep tuning and final seed blocks disjoint.

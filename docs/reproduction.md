@@ -1,6 +1,45 @@
-# Reproducing analyses and figures
+# Reproducing experiments, analyses and figures
 
-Analysis entry points live in `scripts/analysis/`. Run these commands from the repository root with the repository requirements installed.
+Run commands from the repository root with the relevant dependencies installed.
+Analysis scripts live in `scripts/analysis/`.
+
+## POGEMA Lifelong Random
+
+We use teams of 8, 16 or 32 agents on 21×21 grids. The official POGEMA Toolbox
+Random generator places 88 obstacles per map at a requested density of 0.2.
+POGEMA samples the starting positions and goals. Each agent observes an 11×11
+window of obstacles and agents, plus its own position and goal relative to its
+starting position (POMAPF, radius 5). The centralized critic receives the full
+obstacle map and the normalized coordinates of all agents and their current goals.
+
+Agents can wait or attempt a move in any of the four cardinal directions.
+POGEMA resolves collisions using its native soft rule. We retain the sampled
+actions for learning, including blocked moves. An agent earns 1 when it reaches
+its goal and 0 otherwise. POGEMA immediately assigns a new goal after each
+delivery (`on_target=restart`). We sum individual rewards without shaping or
+pathfinding guidance. Episodes truncate after 256 steps. We retain the final
+reward and bootstrap from the successor state.
+
+Each training episode uses a fresh map. For each team size, all methods,
+configurations and training seeds share the same 100 evaluation scenarios
+at every checkpoint within a phase.
+Each scenario seed determines the map, starts and per-agent goal sequences.
+We measure mean team deliveries per episode (`test_return_mean`). Dividing by
+team size gives deliveries per agent, and dividing by 256 gives team throughput
+per step.
+
+| Evaluation | Scenario seeds |
+| --- | --- |
+| Tuning | 0–99 |
+| Final training | 1,000,000–1,000,099 |
+| Reserved for optional final-policy evaluation only | 2,000,000–2,000,999 |
+
+### Reproduction details
+
+- Follow the [installation and usage example](../README.md#experiments-in-pogema) with the pinned [simulator](../requirements-pogema.txt) and [Toolbox](../requirements-pogema-toolbox.txt). Use `--env-config` with [`pogema_lifelong_random_8`](../src/config/envs/pogema_lifelong_random_8.yaml), [`pogema_lifelong_random_16`](../src/config/envs/pogema_lifelong_random_16.yaml) or [`pogema_lifelong_random_32`](../src/config/envs/pogema_lifelong_random_32.yaml).
+- Training episode `j` uses `(seed + 1) * 2**30 + j`, counting from zero across workers. Evaluation episode `i` uses `test_seed + i`, starting again at zero each checkpoint. MAPPO samples actions during evaluation. Each evaluation seeds the policy with `test_seed` and restores the training random state afterwards. Keep device and batch size fixed to reproduce those draws.
+- The [MAPPO tuning protocol](../tuning/sweeps/mappo_pogema_lifelong_random_8.yaml) selects hyperparameters on 8 agents for reuse across all three team sizes. Preserve the [fixed settings](../tuning/REFERENCE.md#pogema-lifelong-random), including `target_update_interval_or_tau=0.01`, alongside the selected values.
+- Check [simulator parity](../tests/test_pogema_toolbox.py), [evaluation and checkpoint behavior](../tests/test_pogema_evaluation.py) and [tuning and final configurations](../tests/test_tuning_pogema.py) with `python -m pytest -q tests/test_pogema_toolbox.py tests/test_pogema_evaluation.py tests/test_tuning_pogema.py`.
 
 ## Historical Stage-Gate hyperparameter selection
 
