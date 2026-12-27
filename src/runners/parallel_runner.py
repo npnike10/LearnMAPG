@@ -3,7 +3,7 @@ from functools import partial
 import numpy as np
 
 from components.episode_buffer import EpisodeBatch
-from .env_execution import SubprocessBackend, episode_end
+from .env_execution import SubprocessBackend, episode_end, episode_reset_kwargs, validate_episode_seeds
 from .neural_warmup import warmup_actions
 
 
@@ -14,6 +14,7 @@ class ParallelRunner:
         self.args = args
         self.logger = logger
         self.batch_size = self.args.batch_size_run
+        validate_episode_seeds(args)
 
         backend = getattr(args, "parallel_backend", "subprocess")
         if backend == "subprocess":
@@ -75,14 +76,15 @@ class ParallelRunner:
     def close_env(self):
         self.backend.close()
 
-    def reset(self):
+    def reset(self, test_mode=False):
         self.batch = self.new_batch()
-        self.batch.update(self.backend.reset(self.observation_fields), ts=0)
+        observations = self.backend.reset(self.observation_fields, **episode_reset_kwargs(self, test_mode))
+        self.batch.update(observations, ts=0)
         self.t = 0
         self.env_steps_this_run = 0
 
     def run(self, test_mode=False):
-        self.reset()
+        self.reset(test_mode)
 
         if self.args.common_reward:
             episode_returns = [0 for _ in range(self.batch_size)]

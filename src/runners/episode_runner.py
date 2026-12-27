@@ -1,5 +1,5 @@
 from functools import partial
-from .env_execution import episode_end
+from .env_execution import episode_end, episode_reset_kwargs, validate_episode_seeds
 from .neural_warmup import warmup_actions
 
 import numpy as np
@@ -15,6 +15,7 @@ class EpisodeRunner:
         self.logger = logger
         self.batch_size = self.args.batch_size_run
         assert self.batch_size == 1
+        validate_episode_seeds(args)
 
         # registering both smac and smacv2 causes a pysc2 error
         # --> dynamically register the needed env
@@ -62,13 +63,13 @@ class EpisodeRunner:
     def close_env(self):
         self.env.close()
 
-    def reset(self):
+    def reset(self, test_mode=False):
         self.batch = self.new_batch()
-        self.env.reset()
+        self.env.reset(**episode_reset_kwargs(self, test_mode))
         self.t = 0
 
     def run(self, test_mode=False):
-        self.reset()
+        self.reset(test_mode)
 
         episode_done = False
         if self.args.common_reward:

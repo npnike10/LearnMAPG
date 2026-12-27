@@ -24,6 +24,9 @@ def compare(first, other):
                 "truncation_as_termination", "add_value_last_step"):
         if first[key] != other[key]:
             raise ValueError(f"Family comparison differs on {key}")
+    for key in ("test_seed", "tune_final_test_seed"):
+        if first.get(key) != other.get(key):
+            raise ValueError(f"Family comparison differs on {key}")
     if {k: v for k, v in first.items() if k.startswith("env_args.")} != {
             k: v for k, v in other.items() if k.startswith("env_args.")}:
         raise ValueError("Family comparison differs on environment settings")
@@ -65,6 +68,11 @@ def review(path, final_seeds=(), comparisons=(), sweep_id=None):
     print(f"{spec['run_cap']} random configurations x seeds {values['tune_seed_a']}, "
           f"{values['tune_seed_b']} | storage {values['tune_backend']}")
     print(f"T={t} | every {t//40} from 0 | 100 episodes | 10 parallel environments")
+    if "test_seed" in values:
+        start, final = values["test_seed"], values["tune_final_test_seed"]
+        offset = values["test_nepisode"] - 1
+        print(f"Fixed evaluation seeds {start}–{start + offset} for tuning, "
+              f"{final}–{final + offset} for final runs.")
     print(f"Hyperband (factor 2) at {t//8}, {t//4}, finish {t//2}. "
           "Maximize paired original team return AUC. No W&B pruning.")
     print(f"Schedule review: {schedules}")

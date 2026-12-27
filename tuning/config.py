@@ -146,6 +146,15 @@ def build(algorithm, family, horizon, seeds, *, count=None, machine=None):
                     tune_machine=machine or "distributed", tune_intervals=40,
                     tune_min_fraction=0.125, tune_max_fraction=0.5, tune_reduction_factor=2)
     metadata["env-config"] = env["env-config"]
+    if "test_seed" in base:
+        # Fixed scenario blocks use the tuning override and the final task default.
+        tuning_start, final_start = fixed.get("test_seed"), base["test_seed"]
+        n = fixed["test_nepisode"]
+        if any(type(s) is not int or not 0 <= s <= 2**30 - n for s in (tuning_start, final_start)):
+            raise ValueError("Both evaluation seed blocks must be fixed and below 2**30")
+        if abs(tuning_start - final_start) < n:
+            raise ValueError("Overlapping tuning and final evaluation seed blocks")
+        metadata["tune_final_test_seed"] = final_start
     params = {k: {"value": v} for k, v in {**metadata, **fixed}.items()}
     params.update(search)
     spec = dict(name=f"{algorithm}_{family}", project=PROJECT, program="tuning/wrapper.py",

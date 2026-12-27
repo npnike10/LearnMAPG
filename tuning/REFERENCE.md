@@ -74,6 +74,26 @@ Here `--count 15` sets the budget for the whole sweep. The default output is `tu
 - T must be divisible by 40. Each interval must fit a full rollout. Review schedules tied to T or absolute steps. Learners retain the full reference T during tuning.
 - For a new family, declare its task options in an EPyMARL environment config, supply the environment preset and add the algorithm's family entry. Document schedule behavior. Family-specific fixed and search entries override algorithm settings. Keep fixed and tuned fields disjoint.
 
+### POGEMA Lifelong Random
+
+Use [the POGEMA dependencies](../README.md#experiments-in-pogema) in the tuning environment. Choose `pogema_lifelong_random_8`, `pogema_lifelong_random_16` or `pogema_lifelong_random_32` for both the family and `--env-config`. Each uses MAPPO’s general `mappo` preset and needs no `env_args` overrides. Agree on the host, two tuning seeds, budget and full T first. T must be divisible by 40 and at least 102,400 steps so each interval fits a 10 × 256 rollout.
+
+```bash
+python -m tuning.prepare mappo "$TASK" --machine "$HOST" \
+  --horizon "$T" --seeds "$S1" "$S2" --count "$COUNT"
+python -m tuning.verify "tuning/sweeps/mappo_${TASK}.yaml"
+```
+
+Every checkpoint, algorithm and configuration uses the same 100 evaluation instances within each phase. Episode `i` uses `test_seed + i` (zero-based) for the Toolbox map and POGEMA’s native starts and goal sequence. Tuning uses **0–99**. Final runs use **1,000,000–1,000,099**. To change the ranges before preparing a sweep, set `test_seed` in the [tuning family](environments/) and [final environment preset](../src/config/envs/). Verification checks for overlap. Use `tuning.report --final-seeds` with the sweep and ID to generate final commands with the final block restored.
+
+Training draws fresh scenarios independently. Episode `j` uses `(seed + 1) * 2**30 + j`, where `j = t_env // 256 + worker_index` at reset. Keep the same run seeds across tuning configurations and reserve separate final run seeds. Score original team return (`test_return_mean`).
+
+Use the same `test_seed` for checkpoint evaluation as for the run being checked. MAPPO still samples actions. Each evaluation resets the policy RNG to `test_seed` and restores the training RNG afterwards. Keep the device and batch size fixed when reproducing action draws. Agents receive their next seeded goal when they make a delivery, so delivery times can differ across policies.
+
+`test_pogema_deliveries_per_agent_mean` divides team deliveries by the agent count. `test_pogema_avg_throughput_mean` divides them by 256.
+
+POGEMA has no exact marginal or difference reward oracle yet. A future oracle must resolve soft collisions from the sampled joint actions and pre-step state, score deliveries against the old goals and use the recorded policy probabilities. Verify both expectations against exhaustive native calls on small grids before scaling up.
+
 ## Storage and placement
 
 | Mode | Setup |

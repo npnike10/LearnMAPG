@@ -266,8 +266,9 @@ python src/main.py --config=qmix --env-config=pogema with env_args.size=16 env_a
 The [environment config](src/config/envs/pogema.yaml) starts with four agents
 on a random 8×8 grid. Use `env_args.map` for a custom grid (at least 2×2)
 and `env_args.key` to label the task. Each worker draws a reproducible sequence
-of scenarios. Training and evaluation share that sequence. Check replay memory
-before increasing the team size or observation radius with a large buffer.
+of scenarios. The original `pogema` preset shares that sequence between training
+and evaluation. Check replay memory before increasing the team size or
+observation radius with a large buffer.
 
 | Option | Behavior |
 | --- | --- |
@@ -284,6 +285,21 @@ the final observation for bootstrapping. Team completion takes precedence.
 The runner logs POGEMA's metrics separately, including `test_pogema_isr_mean`
 (fraction of agents successful), `test_pogema_csr_mean` (team success rate)
 or `test_pogema_avg_throughput_mean` for repeated goals.
+
+### POGEMA Lifelong Random
+
+After installing POGEMA above, add the pinned [Toolbox Random generator](https://github.com/Cognitive-AI-Systems/pogema-toolbox/blob/7d4acaddb7074304f2a54a751543015bd5c4a78b/pogema_toolbox/generators/random_generator.py).
+
+```sh
+python -m pip install --no-deps -r requirements-pogema-toolbox.txt
+python src/main.py --config=mappo --env-config=pogema_lifelong_random_16 with seed=42
+```
+
+Choose `pogema_lifelong_random_8`, `pogema_lifelong_random_16` or
+`pogema_lifelong_random_32`. Each uses fresh 21×21 training maps, 88 obstacles,
+soft collisions and 256 steps. Every evaluation repeats 100 scenarios starting at
+`test_seed=1000000` for final runs or `test_seed=0` for
+[tuning](tuning/REFERENCE.md#pogema-lifelong-random).
 
 ## Experiments in Jumanji Cleaner
 

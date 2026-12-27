@@ -1,0 +1,26 @@
+env: pogema
+common_reward: true
+reward_scalarisation: sum
+parallel_backend: subprocess
+truncation_as_termination: false
+add_value_last_step: true
+
+env_args:
+  key: lifelong-random-21x21-8ag
+  map_generator: toolbox_random
+  size: 21
+  density: 0.2
+  num_agents: 8
+  obs_radius: 5
+  observation_type: POMAPF
+  on_target: restart
+  collision_system: soft
+  time_limit: 256
+
+test_seed: 1000000
+test_nepisode: 100
+test_interval: 50000
+log_interval: 50000
+runner_log_interval: 10000
+learner_log_interval: 10000
+t_max: 2050000

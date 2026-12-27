@@ -1,0 +1,3 @@
+# Install with --no-deps after requirements-pogema.txt. The Random generator
+# needs only NumPy and PyYAML. The full toolbox depends on unpinned POGEMA.
+pogema-toolbox @ git+https://github.com/Cognitive-AI-Systems/pogema-toolbox.git@7d4acaddb7074304f2a54a751543015bd5c4a78b

@@ -24,3 +24,8 @@ families:
   vmas_dropout: *vmas
   vmas_dispersion: *vmas
   vmas_sampling: *vmas
+  pogema_lifelong_random_8: &pogema
+    config: mappo
+    fixed: {use_rnn: true, standardise_rewards: true}
+  pogema_lifelong_random_16: *pogema
+  pogema_lifelong_random_32: *pogema

@@ -93,8 +93,17 @@ def run(_run, _config, _log):
 
 def _run_evaluation_batches(args, runner):
     """Each runner call completes one batch of episodes."""
-    for _ in range(max(1, args.test_nepisode // runner.batch_size)):
-        runner.run(test_mode=True)
+    seed = getattr(args, "test_seed", None)
+    # MAPPO samples even in test mode. Seed the evaluation once, then restore
+    # the training policy's CPU and (when used) current CUDA generator.
+    devices = [th.cuda.current_device()] if seed is not None and args.use_cuda else []
+    with th.random.fork_rng(devices=devices, enabled=seed is not None):
+        if seed is not None:
+            th.random.default_generator.manual_seed(seed)
+            if devices:
+                th.cuda.manual_seed(seed)
+        for _ in range(max(1, args.test_nepisode // runner.batch_size)):
+            runner.run(test_mode=True)
 
 
 def evaluate_sequential(args, runner):
@@ -382,6 +391,9 @@ def args_sanity_check(config, _log):
             "CUDA flag use_cuda was switched OFF automatically because no CUDA devices are available!"
         )
 
+    if config.get("test_seed") is not None:
+        # Seeded runners validate the exact budget before starting any workers.
+        return config
     if config["test_nepisode"] < config["batch_size_run"]:
         config["test_nepisode"] = config["batch_size_run"]
     else:

@@ -9,9 +9,11 @@ from .multiagentenv import MultiAgentEnv
 
 
 class PogemaWrapper(MultiAgentEnv):
-    def __init__(self, key, time_limit, seed, common_reward, reward_scalarisation, **options):
+    @staticmethod
+    def validate_config(key, time_limit, seed=None, map_generator=None, **options):
+        """Validate options and optional dependencies before starting any workers."""
         try:
-            from pogema import GridConfig, pogema_v0
+            from pogema import GridConfig
         except ImportError as exc:
             raise ImportError("Install POGEMA with pip install -r requirements-pogema.txt") from exc
 
@@ -25,6 +27,14 @@ class PogemaWrapper(MultiAgentEnv):
         unknown = options.keys() - allowed
         if unknown:
             raise ValueError(f"Unsupported POGEMA options: {sorted(unknown)}")
+        if map_generator not in (None, "toolbox_random"):
+            raise ValueError(f"Unsupported POGEMA map_generator: {map_generator}")
+        if map_generator is not None:
+            layouts = ("map", "agents_xy", "targets_xy", "possible_agents_xy", "possible_targets_xy")
+            if any(options.get(k) is not None for k in layouts):
+                raise ValueError("toolbox_random requires native random placement and no custom layout")
+            if options.get("on_target") != "restart":
+                raise ValueError("toolbox_random requires on_target=restart")
         cfg = GridConfig(**options, seed=seed, max_episode_steps=time_limit, integration=None)
         if cfg.max_episode_steps < 1:
             raise ValueError("time_limit must be positive")
@@ -35,6 +45,25 @@ class PogemaWrapper(MultiAgentEnv):
         if (cfg.possible_agents_xy is None) != (cfg.possible_targets_xy is None):
             raise ValueError("Supply both possible_agents_xy and possible_targets_xy")
 
+        generate_map = None
+        if map_generator is not None:
+            area = cfg.height * cfg.width
+            if area - int(area * cfg.density) < 2 * cfg.num_agents:
+                raise ValueError("Not enough free cells for distinct POGEMA starts and goals")
+            try:
+                from pogema_toolbox.generators.random_generator import generate_map
+            except ImportError as exc:
+                raise ImportError(
+                    "Install POGEMA Toolbox with python -m pip install --no-deps "
+                    "-r requirements-pogema-toolbox.txt"
+                ) from exc
+        return cfg, generate_map
+
+    def __init__(self, key, time_limit, seed, common_reward, reward_scalarisation, **options):
+        cfg, self._generate_map = self.validate_config(key, time_limit, seed, **options)
+        from pogema import pogema_v0
+
+        self._config = cfg
         self.n_agents = cfg.num_agents
         self.episode_limit = cfg.max_episode_steps
         self._aggregate = reward_aggregation(reward_scalarisation) if common_reward else None
@@ -74,6 +103,18 @@ class PogemaWrapper(MultiAgentEnv):
         self._next_seed = None
         if episode_seed is None:
             episode_seed = int(self._rng.integers(sys.maxsize))
+        if self._generate_map is not None:
+            from pogema import GridConfig, pogema_v0
+
+            # Let the native GridConfig parse each ASCII map, including its
+            # realized density. Keep the original requested density for future maps.
+            cfg = self._config
+            layout = self._generate_map(dict(width=cfg.width, height=cfg.height,
+                                             obstacle_density=cfg.density, seed=episode_seed))
+            params = cfg.model_dump(exclude={"map", "seed"})
+            self._env.close()
+            self._env = pogema_v0(GridConfig(**params, map=layout, seed=episode_seed))
+            self._deliveries = 0
         for pool, original in self._pools:
             pool[:] = original
         obs, infos = self._env.reset(seed=episode_seed, options=options)
@@ -107,7 +148,12 @@ class PogemaWrapper(MultiAgentEnv):
         # The runner already counts elapsed world steps as ep_length. POGEMA
         # can report the mean time per agent under the same name.
         metrics = {f"pogema_{k.lower()}": v for k, v in infos[0].get("metrics", {}).items()}
-        return self._obs, reward, all(terminated), all(truncated), metrics
+        terminal, cutoff = all(terminated), all(truncated)
+        if self._generate_map is not None:
+            self._deliveries += sum(rewards)
+            if terminal or cutoff:
+                metrics["pogema_deliveries_per_agent"] = self._deliveries / self.n_agents
+        return self._obs, reward, terminal, cutoff, metrics
 
     def get_obs(self):
         return self._obs

@@ -28,6 +28,42 @@ def episode_end(terminated, truncated, info, truncation_as_termination):
     return done, terminated
 
 
+# Reserve the lowest block for evaluation and one block per training seed.
+_SEED_BLOCK = 1 << 30
+
+
+def validate_episode_seeds(args):
+    base = getattr(args, "test_seed", None)
+    if base is None:
+        return
+    if (args.env != "pogema" or args.env_args.get("map_generator") != "toolbox_random"
+            or args.env_args.get("on_target") != "restart"):
+        raise ValueError("test_seed requires fixed-length POGEMA Lifelong Random episodes")
+    if (type(args.test_nepisode) is not int or type(args.batch_size_run) is not int
+            or args.batch_size_run <= 0 or args.test_nepisode <= 0
+            or args.test_nepisode % args.batch_size_run):
+        raise ValueError("Seeded test_nepisode must be a positive multiple of batch_size_run")
+    if type(base) is not int or base < 0 or base + args.test_nepisode > _SEED_BLOCK:
+        raise ValueError("Evaluation seeds must be integers in [0, 2**30)")
+    if type(args.seed) is not int or not 0 <= args.seed < 2**32:
+        raise ValueError("Training seed must be an integer in [0, 2**32)")
+
+
+def episode_reset_kwargs(runner, test_mode):
+    """The first seed of a batch. The subprocess backend adds the row index."""
+    base = getattr(runner.args, "test_seed", None)
+    if base is None:
+        return {}
+    if test_mode:
+        # Both runners clear the list after each complete evaluation.
+        return {"seed": base + len(runner.test_returns)}
+    # Lifelong episodes always reach the limit, including on checkpoint resume.
+    episode, remainder = divmod(runner.t_env, runner.episode_limit)
+    if remainder or episode + runner.batch_size > _SEED_BLOCK:
+        raise ValueError("Cannot determine the training episode from t_env")
+    return {"seed": (runner.args.seed + 1) * _SEED_BLOCK + episode}
+
+
 class SubprocessBackend:
     """One Gymma or other MultiAgentEnv per worker, as in the original runner."""
 
@@ -44,6 +80,10 @@ class SubprocessBackend:
             register_smac()
         elif args.env == "sc2v2":
             register_smacv2()
+        elif args.env == "pogema" and args.env_args.get("map_generator") is not None:
+            from envs.pogema_wrapper import PogemaWrapper
+
+            PogemaWrapper.validate_config(**args.env_args)
 
         env_fn = env_REGISTRY[args.env]
         env_args = [args.env_args.copy() for _ in range(self.batch_size)]
@@ -66,9 +106,9 @@ class SubprocessBackend:
         self.parent_conns[0].send(("get_env_info", None))
         self.env_info = self.parent_conns[0].recv()
 
-    def reset(self, fields):
-        for conn in self.parent_conns:
-            conn.send(("reset", None))
+    def reset(self, fields, seed=None):
+        for row, conn in enumerate(self.parent_conns):
+            conn.send(("reset", None if seed is None else seed + row))
         return self._observations([conn.recv() for conn in self.parent_conns], fields)
 
     @staticmethod
@@ -136,7 +176,10 @@ def env_worker(remote, env_fn):
                 if context is not None: step_payload['reward_oracle_context'] = context
             remote.send(step_payload)
         elif cmd == "reset":
-            env.reset()
+            if data is None:
+                env.reset()
+            else:
+                env.reset(seed=data)
             reset_payload = {
                 "state": env.get_state(),
                 "avail_actions": env.get_avail_actions(),

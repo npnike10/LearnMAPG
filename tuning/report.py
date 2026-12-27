@@ -64,6 +64,8 @@ def final_commands(params, seeds):
     # Leave checkpoint saving to the normal training config.
     values = dict(params)
     values.pop("save_model")
+    if "test_seed" in values:
+        values["test_seed"] = values["tune_final_test_seed"]
     return ["EPYMARL_EVAL_INTERVALS=40 " + shlex.join(training_command("python", values, s))
             for s in seeds]
 
@@ -90,6 +92,9 @@ def main():
     print(f"Actual training steps: {report['training_steps']}")
     print(f"Winner {winner['parent_run_id']} | AUC {winner['final_mean_auc']} | "
           f"average return {winner['mean_return']}")
+    if "tune_final_test_seed" in values:
+        print(f"These tuning settings use test_seed={values['test_seed']}. "
+              f"Final commands use test_seed={values['tune_final_test_seed']}.")
     print(json.dumps(train_settings(winner["params"]), indent=2))
     for command in final_commands(winner["params"], args.final_seeds):
         print(command)

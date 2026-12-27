@@ -1,0 +1,4 @@
+env-config: pogema_lifelong_random_8
+fixed:
+  parallel_backend: subprocess
+  test_seed: 0
