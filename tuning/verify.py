@@ -49,7 +49,16 @@ def profiles(values):
     return machines
 
 
-def review(path, final_seeds=(), comparisons=(), sweep_id=None):
+def agent_environment(machine, device, threads):
+    values = {}
+    if device is not None:
+        values.update(CUDA_DEVICE_ORDER="PCI_BUS_ID",
+                      CUDA_VISIBLE_DEVICES="" if device == "cpu" else str(device))
+    return dict(values, TUNING_MACHINE=machine, OMP_NUM_THREADS=str(threads),
+                MKL_NUM_THREADS=str(threads))
+
+
+def review(path, final_seeds=(), comparisons=(), sweep_id=None, *, commands=True):
     spec = load(path)
     values, base = verify(spec, final_seeds)
     for other in comparisons:
@@ -109,6 +118,8 @@ def review(path, final_seeds=(), comparisons=(), sweep_id=None):
         print("All machines require the same private TUNING_STORAGE_URL (PostgreSQL).")
     else:
         print("Use one local filesystem on the selected machine for TUNING_JOURNAL_DIR.")
+    if not commands:
+        return
     if not sweep_id:
         print(f'Create manually once: python -m wandb sweep --entity "${{WANDB_ENTITY:?}}" '
               f'--project {PROJECT} {shlex.quote(str(path))}')
@@ -118,11 +129,9 @@ def review(path, final_seeds=(), comparisons=(), sweep_id=None):
         print(f"{name}: {2*len(profile['devices'])} seed processes, "
               f"{threads} CPU thread(s) per process. Verify capacity before use.")
         for device in profile["devices"]:
-            gpu = "" if device is None else (
-                f"CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES={'' if device == 'cpu' else device} "
-            )
-            print(f'{gpu}TUNING_MACHINE={name} OMP_NUM_THREADS={threads} MKL_NUM_THREADS={threads} '
-                  f'python -m wandb agent "${{WANDB_ENTITY:?}}/{PROJECT}/{sweep_id or "${SWEEP_ID:?}"}"')
+            env = agent_environment(name, device, threads)
+            prefix = " ".join(f"{k}={v}" for k, v in env.items())
+            print(f'{prefix} python -m wandb agent "${{WANDB_ENTITY:?}}/{PROJECT}/{sweep_id or "${SWEEP_ID:?}"}"')
 
 
 def main():
@@ -131,9 +140,10 @@ def main():
     parser.add_argument("--compare", type=Path, nargs="+", default=[])
     parser.add_argument("--final-seeds", nargs="+", type=int, default=[])
     parser.add_argument("--sweep-id")
+    parser.add_argument("--review-only", action="store_true", help="Omit launch commands")
     args = parser.parse_args()
     try:
-        review(args.sweep, args.final_seeds, args.compare, args.sweep_id)
+        review(args.sweep, args.final_seeds, args.compare, args.sweep_id, commands=not args.review_only)
     except (KeyError, ValueError, TypeError, OSError) as exc:
         parser.error(str(exc))
 

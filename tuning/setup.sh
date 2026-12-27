@@ -3,7 +3,8 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
-venv=results/tuning/venv
+# Workspaces give each set of dependencies a private location in the main checkout.
+venv=${1:-results/tuning/venv}
 py="$venv/bin/python"
 if [[ ! -x "$py" ]]; then
     python - <<'PY'
@@ -42,9 +43,11 @@ for name in ("pogema", "pogema-toolbox"):
         raise SystemExit(f"{name} does not match requirements-{name}.txt")
 PY
 
-if [[ ! -e local.env ]]; then
+if [[ $# == 0 && ! -e local.env ]]; then
     cp -n local.env.example local.env
     echo "Set WANDB_ENTITY in local.env before launching."
 fi
 echo "Tuning environment ready."
-echo "source $venv/bin/activate && source local.env"
+if [[ $# == 0 ]]; then
+    echo "source $venv/bin/activate && source local.env"
+fi

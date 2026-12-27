@@ -1,56 +1,28 @@
-# Launch a tuning sweep
+# Run tuning sweeps
 
-[First-time setup](REFERENCE.md#one-time-setup) · [Prepare a new YAML](REFERENCE.md#prepare-a-new-sweep) · [Report results](REFERENCE.md#report-the-winner) · [Recovery](REFERENCE.md#recover-a-sweep-started-outside-tmux)
-
-On a new checkout or after dependency changes, activate your EPyMARL environment, run `bash tuning/setup.sh` and set `WANDB_ENTITY` in `local.env`.
-
-### 1. Start tmux on the training machine
-Choose a unique session name.
+**1. On each training host**, use your main checkout. Start a review session once.
 
 ```bash
 cd ~/LearnMAPG
-tmux new -s tune-dispersion -n review -c "$PWD"
+tmux new -s tuning -n review -c "$PWD"
 ```
 
-### 2. In `review`, choose your [YAML](sweeps/) and verify
+**2. Activate your EPyMARL environment** and set `WANDB_ENTITY` in [local.env](REFERENCE.md#one-time-setup). Choose **one** preparation command.
 
 ```bash
-source results/tuning/venv/bin/activate
-source local.env
-CFG=tuning/sweeps/mappo_vmas_dispersion.yaml
-cat "$CFG"
-python -m tuning.verify "$CFG" && echo "Verification passed"
+# One sweep from tuning/sweeps/mappo_vmas_sampling.yaml
+python -m tuning.workspace mappo vmas_sampling --machine titan --devices 0 1
+
+# Or this host's rows of an edited copy of batch.example.yaml
+python -m tuning.workspace batch tuning/my-plan.yaml --machine titan
 ```
 
-### 3. Create the sweep once
-Wait for **Verification passed** and [review settings](REFERENCE.md#what-to-check-before-launch). Already have an ID? Skip to step 4.
+**3. Review** the device load and run the printed `cat` command for each sweep. Check the YAML and verification output. Preparation starts nothing.
 
-```bash
-python -m wandb sweep --entity "${WANDB_ENTITY:?}" --project Marginal-Rewards "${CFG:?}"
-```
+**4. Create and start each sweep yourself.** Run its printed W&B creation command once. Paste the short ID from the W&B link into the printed `start` command. It opens one tmux window per agent in a new session.
 
-### 4. Print the agent commands
-Replace `YOUR_ID` with the ID after `/sweeps/` in the W&B link.
+**5. Monitor.** Use `python -m tuning.workspace status`. Press `Ctrl+b`, then `d` to detach. Reconnect with `tmux attach -t tuning` or the printed sweep session name.
 
-```bash
-SWEEP_ID=YOUR_ID
-python -m tuning.verify "$CFG" --sweep-id "$SWEEP_ID" | grep 'wandb agent '
-```
+**Results** land in your main checkout, including `results/tuning/best_params.json`. The next batch removes verified, idle, clean worktrees. After the last batch run `python -m tuning.workspace clean --finished`.
 
-### 5. Start each agent in its own window
-Copy one command for this machine. Press `Ctrl+b`, then `c`. Run these in the new window.
-
-```bash
-cd ~/LearnMAPG
-source results/tuning/venv/bin/activate
-source local.env
-```
-
-Run each printed line once, even if the commands are identical. Use `Ctrl+b`, then `w` to return to `review`. Repeat for each remaining agent.
-
-### 6. Detach
-Once agents are running, press `Ctrl+b`, then `d`. For another sweep, repeat with a new name, YAML and ID.
-
-Reconnect with `tmux attach -t tune-dispersion`.
-
-**Best parameters** are saved automatically in `results/tuning/best_params.json` by algorithm and environment family when the sweep finishes.
+[Batch plans, cleanup and recovery](REFERENCE.md#multiple-sweeps) · [New YAML](REFERENCE.md#prepare-a-new-sweep) · [Report a winner](REFERENCE.md#report-the-winner)

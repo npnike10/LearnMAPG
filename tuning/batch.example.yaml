@@ -1,0 +1,10 @@
+# Example placement for free hosts. Each device entry runs one pair of seeds.
+# For another reviewed algorithm, change algorithm and add "match: mappo".
+algorithm: mappo
+sweeps:
+  - {family: lbf, machine: omen, devices: [0]}
+  - {family: vmas_dropout, machine: a4000, devices: [0, 1]}
+  - {family: vmas_dispersion, machine: a4000, devices: [2, 3]}
+  - {family: vmas_sampling, machine: titan, devices: [0]}
+  - {family: jumanji_cleaner_10x10x10a, machine: titan, devices: [1, 2]}
+  - {family: pogema_lifelong_random_8, machine: europa, devices: [cpu, cpu, cpu, cpu]}

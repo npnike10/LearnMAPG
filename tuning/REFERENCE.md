@@ -4,32 +4,105 @@
 
 ## One-time setup
 
-Run from the repository root on Linux with the working EPyMARL environment active. Check that tmux is installed. Use the same Git revision and Optuna version across participating hosts.
+Use Bash, Git, tmux and flock on Linux. Start from the main checkout in a working
+EPyMARL environment (on TITAN, `conda activate dissc`). On a fresh clone,
+`cp -n local.env.example local.env`, set `WANDB_ENTITY` and keep
+`WANDB_PROJECT=Marginal-Rewards`. Use a saved W&B login or set `WANDB_API_KEY`
+in this private file. Keep credentials out of Git.
 
-```bash
-bash tuning/setup.sh
-```
+Workspace preparation installs the tuning dependencies once per base Python
+and set of requirements in `results/tuning/envs/`. Agents load this environment
+and the main checkout's `local.env` automatically. Leave the base Python and its
+packages unchanged during training. Use the same committed revision on all
+hosts preparing a shared plan.
 
-Setup creates or reuses `results/tuning/venv` with the base environment's PyTorch. It installs the tuning tools, LBF, RWARE, VMAS, POGEMA with its pinned Toolbox generator, and Jumanji Cleaner with CPU JAX. Run it again after dependency changes, between sweeps.
+## Multiple sweeps
 
-Setup creates `local.env` only if missing. Set `WANDB_ENTITY` and `WANDB_PROJECT=Marginal-Rewards` there. Follow the [launch checklist](README.md) to activate the environment in each tmux window.
+Use [batch.example.yaml](batch.example.yaml) as a template. Keep the same plan
+on all hosts and run the [checklist](README.md) with each host's own
+`--machine`. Every row is validated. Only local rows get worktrees. No host
+controls another. Use one W&B sweep ID per algorithm and family. Keep the
+same ID when restarting any of its agents.
 
-If `local.env` exports `WANDB_API_KEY` or you already have a saved W&B login on this host, skip login. Otherwise run `python -m wandb login` once under your account on this host. Keep credentials out of Git. Editing training defaults changes the protocol ID.
+- Each row picks a family and machine. Use a top-level `algorithm` or specify one per row.
+  The default YAML is `tuning/sweeps/<algorithm>_<family>.yaml`. A `config` path
+  selects another reviewed file. Changing the machine for local storage
+  regenerates the machine setting and protocol ID for review.
+- After adding an algorithm's reviewed presets, set `algorithm` to its name and
+  `match: mappo` to reuse MAPPO's task, horizon, seeds, budget and evaluation
+  schedule. The new method supplies its own fixed and tuned settings.
+  For one sweep use `--match mappo`. A missing preset or mismatched task stops preparation.
+- Each device runs one agent with two concurrent seeds. For example,
+  `devices: [0, 1]` selects two GPUs and `devices: [cpu, cpu]` starts two CPU pairs.
+  Repeating a GPU shares it. Omit devices for [machine defaults](machines.yaml).
+  Review thermal slowdown, live agents and total planned load. To adjust devices
+  before assigning an ID, edit the plan and repeat preparation.
+- `python -m tuning.workspace status` shows local CPU, memory, GPU data when
+  available, and estimated steps/s per active seed from recent log timestamps.
+  Rates include any evaluation time in the window. Planned counts include
+  open workspaces and detected unmanaged agents. Hardware capacity remains
+  a decision for the operator.
+
+### Start and reconnect
+
+After you review and create the sweep, run the printed command, for example
+`python -m tuning.workspace start mappo_vmas_sampling YOUR_ID`.
+It checks the W&B configuration and devices, then opens session
+`tune-mappo_vmas_sampling`. Inside tmux use
+`tmux switch-client -t tune-mappo_vmas_sampling`. Outside tmux use
+`tmux attach -t tune-mappo_vmas_sampling`. Press `Ctrl+b`, then `w` for windows.
+
+If a launch was interrupted, inspect the windows, status and W&B first. Use
+`python -m tuning.workspace agents mappo_vmas_sampling YOUR_ID` to print
+individual commands. Only run missing slots. A failed or incomplete trial
+requires review. Do not resubmit it silently.
+
+### Storage and cleanup
+
+Each prepared sweep runs on a detached Git revision under `results-worktrees/`.
+Keep using the main checkout for updates and commands. It owns `wandb/`,
+`results/sacred/`, and `results/tuning/` including journals, the winners index
+and `workspaces/<name>-<suffix>/` with the exact YAML, verification output,
+revision and device assignments. All paths are local to the host.
+
+The next `batch` checks completed studies and removes their temporary code.
+It skips busy, changed, incomplete and unmanaged worktrees. A repeated plan
+keeps active IDs and skips archived matches. Use a new `name` or `--name`
+for a deliberate retune. To clean up after the last batch, run
+`python -m tuning.workspace clean --finished` or target a single workspace
+with `python -m tuning.workspace clean mappo_vmas_sampling`.
+Only for an abandoned workspace after review, add `--incomplete`. This keeps
+the data and still refuses active jobs or local edits.
+
+## Direct launch without workspaces
+
+For an existing, unmanaged checkout, leave the code and environment unchanged
+while jobs run. Between sweeps use `bash tuning/setup.sh`. In the review
+window run `source results/tuning/venv/bin/activate` and `source local.env`.
+Set `CFG` to a reviewed YAML and run `python -m tuning.verify "$CFG"`.
+After review, run the printed W&B creation command once. Set `SWEEP_ID` to
+the returned ID. Run `python -m tuning.verify "$CFG" --sweep-id "$SWEEP_ID"`.
+Open a new tmux window per printed agent, change to the same checkout, source
+the venv and local.env again, then run that agent line once.
 
 ## What to check before launch
 
 - Confirm the Git revision, W&B team, `Marginal-Rewards` project, machine, GPUs and storage.
 - Review the task, horizon, evaluations, seeds, budget, search space and fixed settings. Resolve any mismatch before creating the sweep.
-- Save the YAML path, Git revision and short sweep ID together. Keep the checkout, presets, environment and storage unchanged while the sweep runs.
+- Save the YAML path, Git revision and short sweep ID together. Keep the pinned worktree, environment and storage unchanged while the sweep runs.
 - For production, omit `--count` on the agent. Agents keep requesting configurations until the sweep ends. With `run_cap: 15`, they share 15 configurations total. Each configuration trains two seeds together.
 
 ## Report the winner
 
 The last agent updates `results/tuning/best_params.json` with the tuned values and W&B sweep and run IDs. It ranks the saved Optuna scores once all slots finish or prune. A new completed sweep replaces that algorithm and family's entry. Failed or incomplete sweeps leave the file unchanged.
 
-The file is local to the finishing machine. To share one file, set `TUNING_BEST_PARAMS` to a common JSON path on a filesystem that supports file locks and atomic rename.
+The file is local to the finishing machine. For direct launches outside managed workspaces,
+`TUNING_BEST_PARAMS` can select a different JSON path on a filesystem that supports file locks and atomic rename.
 
-For an optional audit or to fill a missing entry from a prior sweep, run this in the review window.
+For an optional audit use the original revision, the setup environment and
+the saved YAML. From the main checkout select the matching workspace folder
+under `results/tuning/workspaces/`, set `CFG` to its `sweep.yaml`, set
+`SWEEP_ID` to the short ID, and activate its recorded venv. Then run
 
 ```bash
 python -m tuning.report "${CFG:?}" "${SWEEP_ID:?}"
@@ -47,7 +120,7 @@ python -m wandb sweep --pause "${WANDB_ENTITY:?}/Marginal-Rewards/${SWEEP_ID:?}"
 
 1. Verify **PAUSED** in W&B. [Pausing](https://community.wandb.ai/t/hp-sweep-correct-way-to-stop-a-specific-agent-and-not-the-entire-sweep/1173) allows active pairs to finish. It does not checkpoint them. Keep the connection open until every active pair has finished or pruned and its parent has exited.
 2. Check the old agent terminals. Stop only idle agents still waiting for assignments. Confirm no old agents are polling before resuming.
-3. Use the same checkout, revision, YAML and storage. Follow [steps 1 and 2](README.md), **skip step 3** and use the existing ID in step 4. Resume once in the review window with the command below, then launch replacement agents using step 5.
+3. Use the same checkout, revision, YAML and storage. Use the [direct launch instructions](#direct-launch-without-workspaces) with the existing ID. Skip creation. Resume once in the review window with the command below, then launch replacement agents.
 
 ```bash
 python -m wandb sweep --resume "${WANDB_ENTITY:?}/Marginal-Rewards/${SWEEP_ID:?}"
@@ -66,17 +139,17 @@ python -m tuning.prepare mappo vmas_dropout --machine a4000 \
   --horizon 5000000 --seeds 1000 2000 --count 15
 ```
 
-Here `--count 15` sets the budget for the whole sweep. The default output is `tuning/sweeps/<algorithm>_<family>.yaml`. If that path contains different settings, choose a new path with `--output tuning/sweeps/my_sweep.yaml`. In step 2 of the [launch checklist](README.md), set `CFG` to the path printed by `prepare`.
+Here `--count 15` sets the budget for the whole sweep. The default output is `tuning/sweeps/<algorithm>_<family>.yaml`. If that path contains different settings, choose a new path with `--output tuning/sweeps/my_sweep.yaml`. Pass a custom path to the [launch checklist](README.md) using `--config PATH`.
 
 - Choose the representative task, T, configuration count (10 or 15) and tuning seeds before comparing algorithms. Match these within each family. Pass `--compare other.yaml` to verification to compare the task, evaluation settings, seeds and budget.
-- Reuse the same seed pair across configurations. Reserve disjoint blocks of ten seeds for independent runs because subprocess worker i uses seed + i. Keep final seeds independent of tuning. Once you know the final seeds, add `--final-seeds` followed by those seeds to the step 2 verification command.
+- Reuse the same seed pair across configurations. Reserve disjoint blocks of ten seeds for independent runs because subprocess worker i uses seed + i. Keep final seeds independent of tuning. Once you know the final seeds, run `python -m tuning.verify "$CFG" --final-seeds` followed by those seeds.
 - T must be divisible by 40. Each interval must fit a full rollout. Review schedules tied to T or absolute steps. Learners retain the full reference T during tuning.
 - For a new family, declare its task options in an EPyMARL environment config, supply the environment preset and add the algorithm's family entry. Document schedule behavior. Family-specific fixed and search entries override algorithm settings. Keep fixed and tuned fields disjoint.
 
 ### Jumanji Cleaner
 
 On TITAN, follow the [launch checklist](README.md) with
-`CFG=tuning/sweeps/mappo_jumanji_cleaner_10x10x10a.yaml`. Tuning and final
+`python -m tuning.workspace mappo jumanji_cleaner_10x10x10a --machine titan`. Tuning and final
 training use the [same task](../docs/reproduction.md#jumanji-cleaner)
 with fresh mazes. Keep `--env-config=jumanji_cleaner_10x10x10a` and omit
 `env_args` overrides and `test_seed`.
@@ -84,7 +157,7 @@ with fresh mazes. Keep `--env-config=jumanji_cleaner_10x10x10a` and omit
 ### POGEMA Lifelong Random
 
 For the paper, follow the [launch checklist](README.md) on Europa with
-`CFG=tuning/sweeps/mappo_pogema_lifelong_random_8.yaml`. Tune once on 8 agents
+`python -m tuning.workspace mappo pogema_lifelong_random_8 --machine europa`. Tune once on 8 agents
 at T = 10M. Use the winning `tuning.report --final-seeds` commands for final
 training on 8, 16 and 32 agents, changing only `--env-config` to the matching
 shared preset for each task. Keep the other command arguments, including
@@ -120,7 +193,7 @@ POGEMA has no exact marginal or difference reward oracle yet. A future oracle mu
 
 | Mode | Setup |
 | --- | --- |
-| `--machine` | All agents and reporting share a journal on one machine. Use the same local filesystem and directory, default `results/tuning`. Set `TUNING_JOURNAL_DIR` if the checkout uses network storage. |
+| `--machine` | All agents and reporting share a journal on one machine. Use a local filesystem for `results/tuning`. Direct launches can override this path with `TUNING_JOURNAL_DIR`. |
 | `--distributed` | Replace `--machine` and its value with this flag. Share one private PostgreSQL database through `TUNING_STORAGE_URL`. Create the sweep once, then use the same ID and YAML on each participating host. |
 
 Each device entry corresponds to one agent and two simultaneous seeds. A family override in `devices_by_family` takes precedence. An integer selects a GPU, `cpu` forces CPU, and `null` inherits the shell's GPU visibility. Check for overlapping allocations and compare aggregate throughput, evaluation time, memory use and waiting between seeds before increasing concurrency.

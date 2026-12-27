@@ -56,6 +56,11 @@ def execute(parent):
     commands = [training_command(sys.executable, values, seed) for seed in seeds]
     environments = [child_environment(parent, uid, seed) for uid, seed in zip(ids, seeds)]
     rev = revision()
+    if os.getenv("TUNING_WORKSPACE"):
+        expected = (os.environ["TUNING_SWEEP_ID"], os.environ["TUNING_PROTOCOL"],
+                    os.environ["TUNING_REVISION"], os.environ["TUNING_ENTITY"])
+        if (parent.sweep_id, values["tune_id"], rev, parent.entity) != expected:
+            raise ValueError("W&B assignment differs from the reviewed workspace")
     metadata = dict(parent_run_id=parent.id, seed_run_ids=ids, params=values, revision=rev,
                     machine=machine, host=socket.gethostname(), optuna_version=optuna.__version__)
     parent.summary.update({"seed_run_ids": ids, "seeds": seeds, "revision": rev,

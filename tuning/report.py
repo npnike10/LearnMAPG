@@ -7,7 +7,7 @@ from pathlib import Path
 import shlex
 
 from .best import save_best, select_winner
-from .config import ROOT, RUNG_INDICES, check_sample, check_seeds, load, train_settings, training_command
+from .config import ROOT, RUNG_INDICES, check_sample, check_seeds, load, revision, train_settings, training_command
 from .scoring import score_pair
 from .storage import read_study
 from .verify import verify
@@ -75,11 +75,24 @@ def main():
     parser.add_argument("sweep", type=Path)
     parser.add_argument("sweep_id")
     parser.add_argument("--final-seeds", nargs="+", type=int, default=[])
+    parser.add_argument("--check-complete", action="store_true",
+                        help="Verify completion and Git revision without writing a report")
     args = parser.parse_args()
     spec = load(args.sweep)
     values, _ = verify(spec, args.final_seeds)
     options = study_options(args.sweep_id, values)
-    report = summarize(spec, read_study(**options))
+    try:
+        trials = read_study(**options)
+    except KeyError:
+        if args.check_complete:
+            raise SystemExit(1)
+        raise
+    report = summarize(spec, trials)
+    if args.check_complete:
+        rev = revision()
+        if not report["winner"] or any(t["metadata"].get("revision") != rev for t in trials):
+            raise SystemExit(1)
+        return
     out = ROOT / "results/tuning" / (options["study_name"] + ".json")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
