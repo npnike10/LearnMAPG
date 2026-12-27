@@ -11,6 +11,29 @@ import optuna
 from optuna.trial import TrialState
 
 
+def _postgres_url(storage_url):
+    if not storage_url or not storage_url.startswith(("postgresql://", "postgresql+psycopg://")):
+        raise ValueError("Set TUNING_STORAGE_URL to the shared PostgreSQL URL")
+    return storage_url.replace("postgresql+psycopg://", "postgresql://", 1)
+
+
+def check_postgres(storage_url):
+    """Check login and server mode without initializing Optuna or taking study locks."""
+    import psycopg
+
+    url = _postgres_url(storage_url)
+    try:
+        with psycopg.connect(url, connect_timeout=5) as connection:
+            read_only, = connection.execute(
+                "SELECT current_setting('transaction_read_only')::boolean"
+            ).fetchone()
+    except Exception:
+        # Driver errors and malformed connection strings can contain credentials.
+        raise ValueError("PostgreSQL check failed. Check TUNING_STORAGE_URL and connectivity.") from None
+    if read_only:
+        raise ValueError("TUNING_STORAGE_URL points to a read-only PostgreSQL session")
+
+
 @contextmanager
 def _registration(study_name, storage_url, journal_dir, *, read_only=False):
     """Serialize schema setup, protocol check and parent ID reservation only."""
@@ -29,12 +52,10 @@ def _registration(study_name, storage_url, journal_dir, *, read_only=False):
             yield optuna.storages.JournalStorage(backend)
         return
 
-    if not storage_url.startswith(("postgresql://", "postgresql+psycopg://")):
-        raise ValueError("Shared storage requires a PostgreSQL URL")
+    url = _postgres_url(storage_url)
     import psycopg
     from sqlalchemy.pool import NullPool
 
-    url = storage_url.replace("postgresql+psycopg://", "postgresql://", 1)
     with psycopg.connect(url) as connection:
         # Optuna can race to initialize the same empty database on the first launch.
         connection.execute("SELECT pg_advisory_xact_lock(hashtext('epymarl_tuning'))")

@@ -111,11 +111,13 @@ def review(path, final_seeds=(), comparisons=(), sweep_id=None, *, commands=True
         print("Final seed independence remains to be checked with --final-seeds.")
     if not os.getenv("WANDB_ENTITY"):
         print("Set WANDB_ENTITY before launch.")
+    preflight = ""
     if values["tune_backend"] == "postgresql":
         url = os.getenv("TUNING_STORAGE_URL")
         if url and not url.startswith(("postgresql://", "postgresql+psycopg://")):
             raise ValueError("TUNING_STORAGE_URL must point to PostgreSQL")
         print("All machines require the same private TUNING_STORAGE_URL (PostgreSQL).")
+        preflight = "python -m tuning.check_assignment --storage-only && "
     else:
         print("Use one local filesystem on the selected machine for TUNING_JOURNAL_DIR.")
     if not commands:
@@ -131,7 +133,7 @@ def review(path, final_seeds=(), comparisons=(), sweep_id=None, *, commands=True
         for device in profile["devices"]:
             env = agent_environment(name, device, threads)
             prefix = " ".join(f"{k}={v}" for k, v in env.items())
-            print(f'{prefix} python -m wandb agent "${{WANDB_ENTITY:?}}/{PROJECT}/{sweep_id or "${SWEEP_ID:?}"}"')
+            print(f'{preflight}{prefix} python -m wandb agent "${{WANDB_ENTITY:?}}/{PROJECT}/{sweep_id or "${SWEEP_ID:?}"}"')
 
 
 def main():
