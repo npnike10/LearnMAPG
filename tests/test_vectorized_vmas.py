@@ -100,6 +100,9 @@ def check_rollout(env, batch, joint_actions, aggregation, logger):
     ("simple_adversary", 2, 4, None, {}),
     ("simple_speaker_listener", 10, 5, "mean", {"max_steps": 3}),
     ("navigation", 2, 5, "mean", {"shared_rew": False, "collisions": True}),
+    ("sampling", 10, 100, "sum", {
+        "n_agents": 4, "n_gaussians": 3, "grid_spacing": .05, "shared_rew": True,
+    }),
     ("balance", 10, 30, "sum", {}),
 ])
 def test_public_vmas(scenario, size, limit, aggregation, options):

@@ -1,0 +1,10 @@
+env-config: vmas_sampling
+fixed:
+  env_args.key: vmas-sampling
+  env_args.time_limit: 100
+  env_args.n_agents: 4
+  env_args.n_gaussians: 3
+  env_args.grid_spacing: 0.05
+  # VMAS broadcasts the team reward. Summing four copies scales logged returns by four.
+  env_args.shared_rew: true
+  parallel_backend: vmas

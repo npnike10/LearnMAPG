@@ -1,0 +1,17 @@
+env: gymma
+env_args:
+  key: vmas-sampling
+  time_limit: 100
+  pretrained_wrapper: null
+  n_agents: 4
+  n_gaussians: 3
+  grid_spacing: 0.05
+  shared_rew: true
+
+test_greedy: true
+test_nepisode: 100
+test_interval: 125000
+log_interval: 50000
+runner_log_interval: 10000
+learner_log_interval: 10000
+t_max: 5000000

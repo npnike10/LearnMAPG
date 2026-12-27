@@ -92,23 +92,27 @@ def test_reviewed_rware_sweep():
     assert values["common_reward"] and values["reward_scalarisation"] == "sum"
 
 
-@pytest.mark.parametrize("family,options", [
-    ("vmas_dropout", {"energy_coeff": .001, "start_same_point": False}),
-    ("vmas_dispersion", {"n_food": 4, "share_reward": False, "penalise_by_time": False}),
+@pytest.mark.parametrize("family,machine,options", [
+    ("vmas_dropout", "a4000", {"energy_coeff": .001, "start_same_point": False}),
+    ("vmas_dispersion", "a4000", {"n_food": 4, "share_reward": False, "penalise_by_time": False}),
+    ("vmas_sampling", "titan", {"n_gaussians": 3, "grid_spacing": .05, "shared_rew": True}),
 ])
-def test_reviewed_vmas_sweeps(family, options):
+def test_reviewed_vmas_sweeps(family, machine, options):
     path = config.HERE / "sweeps" / f"mappo_{family}.yaml"
     spec = config.load(path)
     values, base = verify.verify(spec)
     assert spec == build(family, horizon=5_000_000, seeds=(1000, 2000),
-                         machine="a4000", count=15)[0]
+                         machine=machine, count=15)[0]
     assert values["env-config"] == family and base["env"] == "gymma"
     assert values["test_interval"] == 125_000 and values["parallel_backend"] == "vmas"
+    assert values["common_reward"] and values["reward_scalarisation"] == "sum"
     assert values["use_rnn"] and values["standardise_rewards"]
     assert not base["standardise_returns"]
     # Sacred rejects undeclared env_args even when the simulator supports them.
     args = dict(key=family.replace("_", "-"), n_agents=4, time_limit=100, **options)
     assert all(f"env_args.{k}" in base for k in args)
+    if family == "vmas_sampling":
+        assert all(base[f"env_args.{k}"] == v for k, v in args.items())
     command = config.training_command("python", values, 1000)
     updates, _ = get_config_updates(command[5:])
     assert updates["env_args"] == args
