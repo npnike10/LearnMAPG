@@ -25,6 +25,30 @@ initially and every 500,000 training steps for a 20M-step reference horizon.
 Hyperband compares the mean across seeds of the trapezoidal area under
 `test_return_mean` at 2.5M and 5M steps. Selection uses the same score at 10M.
 
+## JaxMARL SMAX
+
+Use the [SMAX example](../README.md#experiments-in-jaxmarl-smax) and
+[pinned CPU dependencies](../requirements-smax.txt). The [config](../src/config/envs/smax.yaml)
+follows [Mava’s heuristic opponent settings](https://github.com/instadeepai/Mava/blob/9f67e612654ecb7b7d45ff8052ce9ccfc6c68d93/mava/configs/env/smax.yaml).
+[Native scenarios](https://github.com/bold-lab-ai/JaxMARL/blob/3f4f3d3fc5de08cf179b6dae7db68d40abe85b5f/jaxmarl/environments/smax/smax_env.py#L57-L121)
+include fixed rosters (`2s3z`), unequal teams (`5m_vs_6m`) and randomized
+battles (`smacv2_5_units`). Even fixed rosters have random spawn offsets.
+Training and evaluation share an advancing sequence of battles per world,
+keyed by the run seed, world index and episode index.
+
+Allies use native `unit_list` observations and discrete action masks.
+Centralized critics receive `world_state`. Dead allies can only stop.
+Each decision advances eight simulation ticks. The 100-decision deadline
+ends the battle with no bootstrap. The team earns the mean fraction of enemy
+health removed plus a win bonus of 1. EPyMARL records this reward once
+regardless of `reward_scalarisation`. Evaluation logs mean team return
+(`test_return_mean`) and the fraction of battles won (`test_battle_won_mean`).
+Winning requires eliminating all enemies with at least one surviving ally,
+including on the last step.
+
+Check replay memory on large maps. On `27m_vs_30m`, QMIX’s default 5,000-episode
+buffer alone needs about 42 GiB. Exact reward oracles are currently unsupported.
+
 ## POGEMA Lifelong Random
 
 We use teams of 8, 16 or 32 agents on 21×21 grids. The official POGEMA Toolbox

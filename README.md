@@ -89,6 +89,7 @@ python src/main.py --config=pac_ns --env-config=gymma with env_args.time_limit=1
   - [Experiments in PettingZoo and VMAS](#experiments-in-pettingzoo-and-vmas)
   - [Experiments in POGEMA](#experiments-in-pogema)
   - [Experiments in Jumanji Cleaner](#experiments-in-jumanji-cleaner)
+  - [Experiments in JaxMARL SMAX](#experiments-in-jaxmarl-smax)
   - [Registering and Running Experiments in Custom Environments](#registering-and-running-experiments-in-custom-environments)
 - [Experiment Configurations](#experiment-configurations)
 - [Run a hyperparameter search](#run-a-hyperparameter-search)
@@ -313,6 +314,20 @@ Replace `mappo` with another supported algorithm, such as `qmix`.
 The [Cleaner config](src/config/envs/jumanji_cleaner.yaml) handles CPU batching automatically.
 For the 10-agent paper task use `--env-config=jumanji_cleaner_10x10x10a`
 for both [tuning](tuning/REFERENCE.md#jumanji-cleaner) and final training.
+
+## Experiments in JaxMARL SMAX
+
+Install the optional dependencies in a separate Python 3.11+ EPyMARL environment.
+Flax requires a newer PyYAML than the base requirements pin.
+
+```sh
+python -m pip install -r requirements-smax.txt
+python src/main.py --config=mappo --env-config=smax with env_args.map_name=2s3z seed=42
+```
+
+The same [config](src/config/envs/smax.yaml) handles CPU batching for parallel
+algorithms and single battles for episode runners such as QMIX. Set
+`env_args.map_name` to any [native scenario](docs/reproduction.md#jaxmarl-smax).
 
 ## Registering and Running Experiments in Custom Environments
 

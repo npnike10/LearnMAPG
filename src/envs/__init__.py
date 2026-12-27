@@ -49,11 +49,18 @@ def jumanji_fn(**kwargs) -> MultiAgentEnv:
     return JumanjiWrapper(**kwargs)
 
 
+def smax_fn(**kwargs) -> MultiAgentEnv:
+    from .smax_wrapper import SMAXWrapper
+
+    return SMAXWrapper(**kwargs)
+
+
 REGISTRY = {}
 REGISTRY["smaclite"] = smaclite_fn
 REGISTRY["gymma"] = gymma_fn
 REGISTRY["pogema"] = pogema_fn
 REGISTRY["jumanji"] = jumanji_fn
+REGISTRY["smax"] = smax_fn
 
 
 # registering both smac and smacv2 causes a pysc2 error
