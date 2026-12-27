@@ -27,6 +27,11 @@ class ParallelRunner:
             from .jumanji_backend import JumanjiBackend
 
             self.backend = JumanjiBackend(args)
+        elif backend == "smax":
+            from envs.smax_wrapper import SMAXBatch
+            from .batch_backend import BatchBackend
+
+            self.backend = BatchBackend(args, SMAXBatch)
         else:
             raise ValueError(f"Unknown parallel_backend: {backend}")
         self.ps = getattr(self.backend, "ps", [])

@@ -1,0 +1,10 @@
+# Optional SMAX simulator and CPU JAX stack, tested on Python 3.12.
+jaxmarl @ git+https://github.com/bold-lab-ai/JaxMARL.git@3f4f3d3fc5de08cf179b6dae7db68d40abe85b5f
+jax[cpu]==0.6.2
+jaxlib==0.6.2
+chex==0.1.90
+flax==0.10.7
+optax==0.2.5
+orbax-checkpoint==0.11.23
+gymnax==1.1.0
+jaxtyping==0.3.11

@@ -136,9 +136,12 @@ def _run_sequential(args, logger, resources):
         if oracle_name == "rware":
             args.env_args["neural_reward_context"] = True
 
-    if backend == "jumanji" or getattr(args, "env", None) == "jumanji":
-        if backend != "jumanji" or args.env != "jumanji":
-            raise ValueError("Use env=jumanji with parallel_backend=jumanji")
+    env = getattr(args, "env", None)
+    native_batches = {"jumanji", "smax"}
+    if env in native_batches or backend in native_batches:
+        if env != backend:
+            expected = env if env in native_batches else backend
+            raise ValueError(f"Use env={expected} with parallel_backend={expected}")
     elif backend != "subprocess" and args.runner != "parallel":
         raise ValueError("A custom parallel_backend requires runner=parallel")
 

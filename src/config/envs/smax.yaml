@@ -1,0 +1,36 @@
+env: "smax"
+parallel_backend: "smax"
+common_reward: True
+
+env_args:
+  map_name: "2s3z"  # Native scenario controls team sizes, rosters and spawn distributions.
+  attack_mode: "closest"
+  enemy_shoots: True
+  walls_cause_death: True
+  see_enemy_actions: True
+  max_steps: 100
+  world_steps_per_env_step: 8
+  observation_type: "unit_list"
+  action_type: "discrete"
+  use_self_play_reward: False
+  won_battle_bonus: 1.0
+  map_width: 32
+  map_height: 32
+  time_per_step: 0.0625
+  # Null entries use the simulator's unit tables.
+  unit_type_names: null
+  unit_type_shorthands: null
+  unit_type_velocities: null
+  unit_type_attacks: null
+  unit_type_attack_ranges: null
+  unit_type_sight_ranges: null
+  unit_type_radiuses: null
+  unit_type_health: null
+  unit_type_weapon_cooldowns: null
+
+test_nepisode: 100
+test_interval: 50000
+log_interval: 50000
+runner_log_interval: 10000
+learner_log_interval: 10000
+t_max: 2050000
