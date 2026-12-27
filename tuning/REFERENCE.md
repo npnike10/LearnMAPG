@@ -73,6 +73,14 @@ Here `--count 15` sets the budget for the whole sweep. The default output is `tu
 - T must be divisible by 40. Each interval must fit a full rollout. Review schedules tied to T or absolute steps. Learners retain the full reference T during tuning.
 - For a new family, declare its task options in an EPyMARL environment config, supply the environment preset and add the algorithm's family entry. Document schedule behavior. Family-specific fixed and search entries override algorithm settings. Keep fixed and tuned fields disjoint.
 
+### Jumanji Cleaner
+
+On TITAN, follow the [launch checklist](README.md) with
+`CFG=tuning/sweeps/mappo_jumanji_cleaner_10x10x10a.yaml`. Tuning and final
+training use the [same task](../docs/reproduction.md#jumanji-cleaner)
+with fresh mazes. Keep `--env-config=jumanji_cleaner_10x10x10a` and omit
+`env_args` overrides and `test_seed`.
+
 ### POGEMA Lifelong Random
 
 For the paper, follow the [launch checklist](README.md) on Europa with

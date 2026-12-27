@@ -114,7 +114,7 @@ def test_public_cleaner_and_reseed():
             assert int(state.step_count) == 100 and info["num_dirty_tiles"] > 0
 
 
-@pytest.mark.parametrize("size,agents,limit", [(10, 3, 100), (5, 4, 12)])
+@pytest.mark.parametrize("size,agents,limit", [(10, 3, 100), (10, 10, 100), (5, 4, 12)])
 def test_independent_maze_streams_and_negative_controls(size, agents, limit):
     import jax
     import jumanji

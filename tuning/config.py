@@ -123,7 +123,7 @@ def build(algorithm, family, horizon, seeds, *, count=None, machine=None):
     limit = effective.get("env_args.time_limit")
     if not task or type(limit) is not int or limit <= 0:
         raise ValueError("Set a representative task and a positive episode time limit")
-    if effective["parallel_backend"] not in ("subprocess", "vmas"):
+    if effective["parallel_backend"] not in ("subprocess", "vmas", "jumanji"):
         raise ValueError("Unknown parallel backend")
     for key, expected in dict(test_initial=True, test_final=True, batch_size_run=10,
                               common_reward=True, reward_scalarisation="sum", test_greedy=True,
@@ -142,6 +142,12 @@ def build(algorithm, family, horizon, seeds, *, count=None, machine=None):
     if effective["parallel_backend"] == "vmas" and not (
             effective["env"] == "gymma" and task.startswith("vmas-")):
         raise ValueError("Native VMAS requires a vmas- task in Gymma")
+    cleaner = effective["env"] == "jumanji"
+    if cleaner or effective["parallel_backend"] == "jumanji":
+        if not (cleaner and effective["parallel_backend"] == "jumanji" and task == "Cleaner-v0"):
+            raise ValueError("Cleaner-v0 requires env=jumanji and parallel_backend=jumanji")
+        if "test_seed" in effective or "test_seed" in search:
+            raise ValueError("Cleaner uses fresh evaluation mazes without a fixed test_seed")
     metadata = dict(config=preset["config"], tune_algorithm=algorithm, tune_family=family,
                     tune_seed_a=seeds[0], tune_seed_b=seeds[1], tune_count=count,
                     tune_backend="journal" if machine else "postgresql",
@@ -149,11 +155,11 @@ def build(algorithm, family, horizon, seeds, *, count=None, machine=None):
                     tune_min_fraction=0.125, tune_max_fraction=0.5, tune_reduction_factor=2)
     metadata["env-config"] = env["env-config"]
     lifelong = base["env"] == "pogema" and base.get("env_args.map_generator") == "toolbox_random"
-    if lifelong:
-        if any(k == "env_args" or k.startswith("env_args.") for k in fixed.keys() | search.keys()):
-            raise ValueError("Use the shared environment preset without env_args overrides")
-        if "test_seed" not in base:
-            raise ValueError("The shared POGEMA preset must define the final test_seed")
+    if (lifelong or cleaner) and any(
+            k == "env_args" or k.startswith("env_args.") for k in fixed.keys() | search.keys()):
+        raise ValueError("Use the shared environment preset without env_args overrides")
+    if lifelong and "test_seed" not in base:
+        raise ValueError("The shared POGEMA preset must define the final test_seed")
     if "test_seed" in base:
         # Fixed scenario blocks use the tuning override and the final task default.
         tuning_start, final_start = fixed.get("test_seed"), base["test_seed"]

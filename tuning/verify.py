@@ -71,6 +71,9 @@ def review(path, final_seeds=(), comparisons=(), sweep_id=None):
     print(f"{spec['run_cap']} random configurations x seeds {values['tune_seed_a']}, "
           f"{values['tune_seed_b']} | storage {values['tune_backend']}")
     print(f"T={t} | every {t//40} from 0 | 100 episodes | 10 parallel environments")
+    if effective["parallel_backend"] == "jumanji":
+        print("Cleaner uses fresh mazes and one native team reward per step. "
+              "The reward_scalarisation setting is unused.")
     if "test_seed" in values:
         start, final = values["test_seed"], values["tune_final_test_seed"]
         offset = values["test_nepisode"] - 1

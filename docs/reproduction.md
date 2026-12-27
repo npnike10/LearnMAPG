@@ -3,6 +3,28 @@
 Run commands from the repository root with the relevant dependencies installed.
 Analysis scripts live in `scripts/analysis/`.
 
+## Jumanji Cleaner
+
+The [shared task](../src/config/envs/jumanji_cleaner_10x10x10a.yaml) uses
+`Cleaner-v0` with 10 agents on a 10×10 maze and a 100-step limit
+(`clean-10x10x10a`). Each agent sees dirty tiles, walls, occupancy counts,
+its own location and elapsed time as a fraction of the limit. The centralized
+state omits the individual location channel. Jumanji masks invalid moves
+among the four cardinal directions. Its native terminal signal, including
+the deadline, stops bootstrapping.
+
+Each step yields one team reward equal to the number of distinct tiles
+newly cleaned minus 0.5. We use this scalar once. The generic
+`reward_scalarisation=sum` setting has no effect on Cleaner.
+Training and evaluation draw fresh mazes from the same advancing sequence
+for each of the ten parallel environments.
+
+The [MAPPO sweep](../tuning/sweeps/mappo_jumanji_cleaner_10x10x10a.yaml)
+pairs seeds 1000 and 2000 for 15 configurations. We evaluate 100 episodes
+initially and every 500,000 training steps for a 20M-step reference horizon.
+Hyperband compares the mean across seeds of the trapezoidal area under
+`test_return_mean` at 2.5M and 5M steps. Selection uses the same score at 10M.
+
 ## POGEMA Lifelong Random
 
 We use teams of 8, 16 or 32 agents on 21×21 grids. The official POGEMA Toolbox

@@ -311,6 +311,8 @@ python src/main.py --config=mappo --env-config=jumanji_cleaner with seed=42
 
 Replace `mappo` with another supported algorithm, such as `qmix`.
 The [Cleaner config](src/config/envs/jumanji_cleaner.yaml) handles CPU batching automatically.
+For the 10-agent paper task use `--env-config=jumanji_cleaner_10x10x10a`
+for both [tuning](tuning/REFERENCE.md#jumanji-cleaner) and final training.
 
 ## Registering and Running Experiments in Custom Environments
 

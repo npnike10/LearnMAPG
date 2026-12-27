@@ -118,17 +118,69 @@ def test_reviewed_vmas_sweeps(family, machine, options):
     assert updates["env_args"] == args
 
 
+def test_reviewed_cleaner_sweep():
+    family = "jumanji_cleaner_10x10x10a"
+    spec = config.load(config.HERE / "sweeps" / f"mappo_{family}.yaml")
+    assert spec == build(family, horizon=20_000_000, seeds=(1000, 2000),
+                         machine="titan", count=15)[0]
+    values, base = verify.verify(spec)
+    assert values["config"] == "mappo" and values["env-config"] == family
+    assert base["env"] == base["parallel_backend"] == values["parallel_backend"] == "jumanji"
+    assert {k.removeprefix("env_args."): v for k, v in base.items() if k.startswith("env_args.")} == {
+        "key": "Cleaner-v0", "size": 10, "num_agents": 10, "time_limit": 100,
+        "penalty_per_timestep": .5,
+    }
+    assert values["batch_size_run"] == base["batch_size"] == base["buffer_size"] == 10
+    assert values["test_interval"] == 500_000 and values["test_nepisode"] == 100
+    assert values["use_rnn"] and values["standardise_rewards"] and not base["standardise_returns"]
+    assert values["common_reward"] and "test_seed" not in base
+    assert "test_seed" not in values and "tune_final_test_seed" not in values
+    sample = dict(values, lr=.0003, entropy_coef=.001, q_nstep=10, eps_clip=.2)
+    assert config.check_sample(sample) == spec
+    command = config.training_command("python", sample, 1000)
+    updates, _ = get_config_updates(command[5:])
+    assert command[3] == f"--env-config={family}"
+    assert "env_args" not in updates and "test_seed" not in updates
+    assert updates["t_max"] == 20_000_000 and updates["target_update_interval_or_tau"] == .01
+
+
+@pytest.mark.parametrize("key,value,reason", [
+    ("parallel_backend", "subprocess", "parallel_backend"),
+    ("env_args.num_agents", 3, "env_args"),
+    ("test_seed", 0, "test_seed"),
+])
+def test_cleaner_rejects_incompatible_settings(monkeypatch, key, value, reason):
+    original = config.load
+
+    def changed(path):
+        data = original(path)
+        if path.parent.name == "environments" and key != "test_seed":
+            data["fixed"][key] = value
+        elif path.parent.name == "envs" and key == "test_seed":
+            data[key] = value
+        return data
+
+    monkeypatch.setattr(config, "load", changed)
+    with pytest.raises(ValueError, match=reason):
+        build("jumanji_cleaner_10x10x10a")
+
+
 @pytest.mark.parametrize("family,machine,devices", [
     ("rware", "a4000", [0, 1, 2, 3]),
     ("vmas_dropout", "a4000", [0, 1]),
     ("vmas_dispersion", "a4000", [2, 3]),
     ("vmas_sampling", "titan", [0, 1, 2]),
+    ("jumanji_cleaner_10x10x10a", "titan", [0, 1, 2]),
 ])
 def test_gpu_agent_commands(family, machine, devices, capsys, monkeypatch):
     path = config.HERE / "sweeps" / f"mappo_{family}.yaml"
     monkeypatch.setenv("WANDB_PROJECT", config.PROJECT)
     verify.review(path, sweep_id="review123")
-    agents = [line for line in capsys.readouterr().out.splitlines() if "wandb agent " in line]
+    output = capsys.readouterr().out
+    if family == "jumanji_cleaner_10x10x10a":
+        assert "fresh mazes and one native team reward" in output
+        assert "Fixed evaluation seeds" not in output
+    agents = [line for line in output.splitlines() if "wandb agent " in line]
     assert len(agents) == len(devices)
     for device, agent in zip(devices, agents):
         assert f"CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES={device} " in agent
