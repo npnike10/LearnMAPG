@@ -317,8 +317,7 @@ for both [tuning](tuning/REFERENCE.md#jumanji-cleaner) and final training.
 
 ## Experiments in JaxMARL SMAX
 
-Install the optional dependencies in a separate Python 3.11+ EPyMARL environment.
-Flax requires a newer PyYAML than the base requirements pin.
+SMAX requires Python 3.11+ and can share an EPyMARL environment with Cleaner and POGEMA.
 
 ```sh
 python -m pip install -r requirements-smax.txt
