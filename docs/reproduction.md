@@ -46,6 +46,11 @@ regardless of `reward_scalarisation`. Evaluation logs mean team return
 Winning requires eliminating all enemies with at least one surviving ally,
 including on the last step.
 
+For [MAPPO tuning](../tuning/REFERENCE.md#jaxmarl-smax), use `smacv2_5_units`
+at a reference horizon of 10M environment steps. Select by original team
+return AUC and report evaluation win rate separately. Transfer the same
+hyperparameters to `smacv2_10_units` and `smacv2_20_units` for final runs.
+
 Check replay memory on large maps. On `27m_vs_30m`, QMIX’s default 5,000-episode
 buffer alone needs about 42 GiB. Exact reward oracles are currently unsupported.
 

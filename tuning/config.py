@@ -120,10 +120,21 @@ def build(algorithm, family, horizon, seeds, *, count=None, machine=None):
         _validate_space(key, dist)
     effective = {**base, **fixed}
     task = effective.get("env_args.key") or effective.get("env_args.map_name")
-    limit = effective.get("env_args.time_limit")
+    smax = effective["env"] == "smax"
+    if smax or effective["parallel_backend"] == "smax":
+        if not (smax and effective["parallel_backend"] == "smax"):
+            raise ValueError("Use env=smax with parallel_backend=smax")
+        # The simulator owns the battle deadline and the scenario controls both rosters.
+        overrides = {k for k in fixed.keys() | search.keys()
+                     if k == "env_args" or k.startswith("env_args.")}
+        if overrides != {"env_args.map_name"} or "env_args.map_name" not in fixed:
+            raise ValueError("SMAX requires a fixed env_args.map_name and no other env_args overrides")
+        if "test_seed" in effective or "test_seed" in search:
+            raise ValueError("SMAX uses advancing battles without a fixed test_seed")
+    limit = effective.get("env_args.max_steps" if smax else "env_args.time_limit")
     if not task or type(limit) is not int or limit <= 0:
         raise ValueError("Set a representative task and a positive episode time limit")
-    if effective["parallel_backend"] not in ("subprocess", "vmas", "jumanji"):
+    if effective["parallel_backend"] not in ("subprocess", "vmas", "jumanji", "smax"):
         raise ValueError("Unknown parallel backend")
     for key, expected in dict(test_initial=True, test_final=True, batch_size_run=10,
                               common_reward=True, reward_scalarisation="sum", test_greedy=True,

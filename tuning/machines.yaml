@@ -2,7 +2,12 @@
 # null inherits CUDA_VISIBLE_DEVICES from your shell. Use "cpu" to force CPU.
 # Start with one pair until matched throughput measurements justify more.
 omen:   {devices: [null], threads: 1}
-titan:  {devices: [0, 1, 2], threads: 1}
+titan:
+  devices: [0, 1, 2]
+  threads: 1
+  devices_by_family:
+    # Five SMAX pairs leave the GPUs available for other sweeps.
+    smax: [cpu, cpu, cpu, cpu, cpu]
 a4000:
   devices: [null]
   threads: 1

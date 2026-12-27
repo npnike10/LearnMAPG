@@ -30,3 +30,4 @@ families:
   pogema_lifelong_random_8: *general
   pogema_lifelong_random_16: *general
   pogema_lifelong_random_32: *general
+  smax: *general

@@ -83,6 +83,10 @@ def review(path, final_seeds=(), comparisons=(), sweep_id=None, *, commands=True
     if effective["parallel_backend"] == "jumanji":
         print("Cleaner uses fresh mazes and one native team reward per step. "
               "The reward_scalarisation setting is unused.")
+    if effective["parallel_backend"] == "smax":
+        print(f"HeuristicEnemySMAX | native limit {effective['env_args.max_steps']} decisions | "
+              "one team reward per step. Score test_return_mean AUC. "
+              "Log test_battle_won_mean as evaluation win rate.")
     if "test_seed" in values:
         start, final = values["test_seed"], values["tune_final_test_seed"]
         offset = values["test_nepisode"] - 1

@@ -5,7 +5,7 @@
 ## One-time setup
 
 Use Bash, Git, tmux and flock on Linux. Start from the main checkout in a working
-EPyMARL environment (on TITAN, `conda activate dissc`). On a fresh clone,
+EPyMARL environment with Python 3.11+ (on TITAN, `conda activate dissc`). On a fresh clone,
 `cp -n local.env.example local.env`, set `WANDB_ENTITY` and keep
 `WANDB_PROJECT=Marginal-Rewards`. Use a saved W&B login or set `WANDB_API_KEY`
 in this private file. Keep credentials out of Git.
@@ -154,6 +154,22 @@ Here `--count 15` sets the budget for the whole sweep. The default output is `tu
 - Reuse the same seed pair across configurations. Reserve disjoint blocks of ten seeds for independent runs because subprocess worker i uses seed + i. Keep final seeds independent of tuning. Once you know the final seeds, run `python -m tuning.verify "$CFG" --final-seeds` followed by those seeds.
 - T must be divisible by 40. Each interval must fit a full rollout. Review schedules tied to T or absolute steps. Learners retain the full reference T during tuning.
 - For a new family, declare its task options in an EPyMARL environment config, supply the environment preset and add the algorithm's family entry. Document schedule behavior. Family-specific fixed and search entries override algorithm settings. Keep fixed and tuned fields disjoint.
+
+### JaxMARL SMAX
+
+On TITAN use `python -m tuning.workspace mappo smax --machine titan` in the
+[launch checklist](README.md). The [sweep](sweeps/mappo_smax.yaml) uses
+five CPU agents by default. Review current load before starting.
+
+Tune on `smacv2_5_units` with [HeuristicEnemySMAX defaults](../src/config/envs/smax.yaml)
+and a native limit of 100 decisions. Evaluate 100 battles every 250,000 steps
+from step zero. Rank by original team return AUC. Each seed also logs
+`test_battle_won_mean` as the fraction of battles won.
+
+For the 10M-step final runs, use the [winner report](#report-the-winner) with
+fresh seeds. Keep `--env-config=smax` and the selected settings. For transfer,
+replace the existing `env_args.map_name=smacv2_5_units` argument with
+`env_args.map_name=smacv2_10_units` or `env_args.map_name=smacv2_20_units`.
 
 ### Jumanji Cleaner
 

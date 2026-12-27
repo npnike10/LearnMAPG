@@ -20,7 +20,8 @@ fi
 
 # Older bundled pip can misread duplicate package metadata in inherited conda environments.
 "$py" -m pip install "pip>=26.0.1"
-"$py" -m pip install -r tuning/requirements.txt -r requirements-pogema.txt -r requirements-jumanji.txt
+"$py" -m pip install -r tuning/requirements.txt -r requirements-pogema.txt \
+    -r requirements-jumanji.txt -r requirements-smax.txt
 # Toolbox declares a different, unpinned POGEMA source. Only its map generator is used.
 "$py" -m pip install --no-deps -r requirements-pogema-toolbox.txt
 
@@ -32,15 +33,18 @@ from pathlib import Path
 import torch, sacred, smaclite, gym_multigrid
 import lbforaging, rware, vmas, jumanji, optuna, psycopg, wandb
 from jumanji.environments.routing.cleaner.generator import RandomGenerator
+from jaxmarl.environments.smax import HeuristicEnemySMAX, map_name_to_scenario
 from pogema import GridConfig
 from pogema_toolbox.generators.random_generator import generate_map
 
-for name in ("pogema", "pogema-toolbox"):
-    lines = Path(f"requirements-{name}.txt").read_text().splitlines()
+for name, requirements in (("pogema", "pogema"), ("pogema-toolbox", "pogema-toolbox"),
+                           ("jaxmarl", "smax")):
+    path = Path(f"requirements-{requirements}.txt")
+    lines = path.read_text().splitlines()
     pin = next(line for line in lines if line.startswith(name + " @")).rsplit("@", 1)[1]
     source = json.loads(metadata.distribution(name).read_text("direct_url.json") or "{}")
     if source.get("vcs_info", {}).get("commit_id") != pin:
-        raise SystemExit(f"{name} does not match requirements-{name}.txt")
+        raise SystemExit(f"{name} does not match {path}")
 PY
 
 if [[ $# == 0 && ! -e local.env ]]; then

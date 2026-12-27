@@ -1,0 +1,4 @@
+env-config: smax
+fixed:
+  parallel_backend: smax
+  env_args.map_name: smacv2_5_units

@@ -1,0 +1,102 @@
+name: mappo_smax
+project: Marginal-Rewards
+program: tuning/wrapper.py
+command:
+- ${env}
+- ${interpreter}
+- -m
+- tuning.wrapper
+method: random
+metric:
+  name: final_mean_auc
+  goal: maximize
+run_cap: 15
+parameters:
+  config:
+    value: mappo
+  tune_algorithm:
+    value: mappo
+  tune_family:
+    value: smax
+  tune_seed_a:
+    value: 1000
+  tune_seed_b:
+    value: 2000
+  tune_count:
+    value: 15
+  tune_backend:
+    value: journal
+  tune_machine:
+    value: titan
+  tune_intervals:
+    value: 40
+  tune_min_fraction:
+    value: 0.125
+  tune_max_fraction:
+    value: 0.5
+  tune_reduction_factor:
+    value: 2
+  env-config:
+    value: smax
+  parallel_backend:
+    value: smax
+  env_args.map_name:
+    value: smacv2_5_units
+  hidden_dim:
+    value: 128
+  target_update_interval_or_tau:
+    value: 0.01
+  epochs:
+    value: 4
+  use_rnn:
+    value: true
+  standardise_rewards:
+    value: true
+  test_initial:
+    value: true
+  test_final:
+    value: true
+  batch_size_run:
+    value: 10
+  common_reward:
+    value: true
+  reward_scalarisation:
+    value: sum
+  test_greedy:
+    value: true
+  truncation_as_termination:
+    value: false
+  add_value_last_step:
+    value: true
+  save_model:
+    value: false
+  use_wandb:
+    value: true
+  wandb_mode:
+    value: online
+  t_max:
+    value: 10000000
+  test_interval:
+    value: 250000
+  test_nepisode:
+    value: 100
+  wandb_project:
+    value: Marginal-Rewards
+  lr:
+    distribution: log_uniform_values
+    min: 0.0001
+    max: 0.001
+  entropy_coef:
+    distribution: log_uniform_values
+    min: 0.001
+    max: 0.01
+  q_nstep:
+    values:
+    - 5
+    - 10
+  eps_clip:
+    values:
+    - 0.05
+    - 0.2
+  tune_id:
+    value: dbc2437eb7d224e1067ba18b31c25956910db9209502bdc82ded2dedc8a6f5b5
