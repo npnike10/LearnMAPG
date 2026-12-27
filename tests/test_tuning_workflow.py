@@ -8,6 +8,7 @@ import sys
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 pytest.importorskip("optuna")
 
@@ -116,17 +117,20 @@ def test_best_params_concurrent_sweeps_and_retuning(monkeypatch, tmp_path):
     monkeypatch.setenv("TUNING_BEST_PARAMS", str(path))
     spec, _ = build("mappo", "lbf", 40000, [101, 201], machine="omen")
 
-    def save(algorithm, family, sweep, replace=True):
+    def save(algorithm, family, sweep, **options):
         params = dict(parent(spec, 0).config, tune_algorithm=algorithm, tune_family=family)
-        best.save_best(tmp_path, spec, sweep, dict(parent_run_id="p", params=params), replace=replace)
+        best.save_best(tmp_path, spec, sweep, dict(parent_run_id="p", params=params), **options)
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         jobs = [pool.submit(save, alg, family, "first") for alg, family in
                 [("mappo", "lbf"), ("mappo", "vmas_dropout"), ("other", "lbf")]]
         for job in jobs:
             job.result()
-    save("mappo", "lbf", "retune")
-    save("mappo", "lbf", "old", replace=False)
+    before = path.read_bytes()
+    save("mappo", "lbf", "otherSweep")
+    assert path.read_bytes() == before
+    save("mappo", "lbf", "retune", replace=True)
+    save("mappo", "lbf", "old")
     data = json.loads(path.read_text())
     assert data["mappo"]["lbf"]["sweep_id"] == "retune"
     assert data["mappo"]["vmas_dropout"]["sweep_id"] == data["other"]["lbf"]["sweep_id"] == "first"
@@ -134,6 +138,31 @@ def test_best_params_concurrent_sweeps_and_retuning(monkeypatch, tmp_path):
     with pytest.raises(json.JSONDecodeError):
         save("mappo", "lbf", "another")
     assert path.read_text() == "invalid"
+
+
+def test_smoke_before_or_after_paper_sweep_keeps_paper_winner(tmp_path, monkeypatch):
+    monkeypatch.delenv("TUNING_BEST_PARAMS", raising=False)
+    reference = tmp_path / "tuning/sweeps/mappo_lbf.yaml"
+    reference.parent.mkdir(parents=True)
+    spec, _ = build("mappo", "lbf", 10_000_000, [1000, 2000], count=15, machine="titan")
+    reference.write_text(yaml.safe_dump(spec))
+    path = tmp_path / "results/tuning/best_params.json"
+
+    def finish(sweep_id, horizon=10_000_000, seeds=(1000, 2000), count=15):
+        spec, _ = build("mappo", "lbf", horizon, seeds, count=count, machine="omen")
+        winner = dict(parent_run_id="p", params=parent(spec, 0).config)
+        best.save_best(tmp_path, spec, sweep_id, winner)
+
+    finish("short", horizon=40_000)
+    finish("testseeds", seeds=(91000, 92000))
+    finish("fewer", count=10)
+    assert not path.exists()
+    finish("paper")
+    before = path.read_bytes()
+    assert json.loads(before)["mappo"]["lbf"]["sweep_id"] == "paper"
+    finish("short", horizon=40_000)
+    finish("duplicate")
+    assert path.read_bytes() == before
 
 
 def test_final_commands_have_independent_seeds_and_no_pruning():

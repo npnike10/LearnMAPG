@@ -52,10 +52,13 @@ It checks the W&B configuration and devices, then opens session
 `tmux switch-client -t tune-mappo_vmas_sampling`. Outside tmux use
 `tmux attach -t tune-mappo_vmas_sampling`. Press `Ctrl+b`, then `w` for windows.
 
-If a launch was interrupted, inspect the windows, status and W&B first. Use
-`python -m tuning.workspace agents mappo_vmas_sampling YOUR_ID` to print
-individual commands. Only run missing slots. A failed or incomplete trial
-requires review. Do not resubmit it silently.
+If a device check fails before launch, adjust the devices and repeat preparation.
+Reuse the existing W&B ID with `start`. Skip the creation command.
+
+If a launch was interrupted, inspect the windows, status and W&B first.
+`python -m tuning.workspace agents mappo_vmas_sampling YOUR_ID` checks the
+already assigned ID and prints recovery commands without changing the assignment.
+Only run missing slots. A failed or incomplete trial requires review.
 
 ### Storage and cleanup
 
@@ -94,7 +97,11 @@ the venv and local.env again, then run that agent line once.
 
 ## Report the winner
 
-The last agent updates `results/tuning/best_params.json` with the tuned values and W&B sweep and run IDs. It ranks the saved Optuna scores once all slots finish or prune. A new completed sweep replaces that algorithm and family's entry. Failed or incomplete sweeps leave the file unchanged.
+The last agent records the first winner per algorithm and family in
+`results/tuning/best_params.json` after all trials finish or prune. When
+`tuning/sweeps/<algorithm>_<family>.yaml` exists, the task, budget and seeds
+must match it for automatic recording. Hosts and storage may differ.
+Later sweeps leave the selection intact. Every study retains its own scores.
 
 The file is local to the finishing machine. For direct launches outside managed workspaces,
 `TUNING_BEST_PARAMS` can select a different JSON path on a filesystem that supports file locks and atomic rename.
@@ -108,7 +115,9 @@ under `results/tuning/workspaces/`, set `CFG` to its `sweep.yaml`, set
 python -m tuning.report "${CFG:?}" "${SWEEP_ID:?}"
 ```
 
-The audit rechecks scores from stored evaluation curves and writes `results/tuning/epymarl-<id>.json`. It preserves existing entries in `best_params.json`. Add `--final-seeds` followed by your chosen final seeds to check independence and print the final training commands. Review those separately before starting them.
+The audit rechecks scores from stored evaluation curves and writes `results/tuning/epymarl-<id>.json`.
+For a deliberate retune, verify the ID and settings, then add `--replace-best` to select that completed sweep in `best_params.json`, even if its budget changed.
+Add `--final-seeds` followed by your chosen final seeds to check independence and print the final training commands. Review those separately before starting them.
 
 ## Recover a sweep started outside tmux
 
@@ -194,7 +203,9 @@ POGEMA has no exact marginal or difference reward oracle yet. A future oracle mu
 | Mode | Setup |
 | --- | --- |
 | `--machine` | All agents and reporting share a journal on one machine. Use a local filesystem for `results/tuning`. Direct launches can override this path with `TUNING_JOURNAL_DIR`. |
-| `--distributed` | Replace `--machine` and its value with this flag. Share one private PostgreSQL database through `TUNING_STORAGE_URL`. Create the sweep once, then use the same ID and YAML on each participating host. |
+| `--distributed` | Replace `--machine` and its value with this flag. Export the same private PostgreSQL `TUNING_STORAGE_URL` in each host's `local.env`. Create the sweep once, then use the same ID and YAML on each participating host. |
+
+Distributed launches check database login and reject read-only sessions before requesting a configuration. Use the same database and ensure the role can create and update Optuna tables.
 
 Each device entry corresponds to one agent and two simultaneous seeds. A family override in `devices_by_family` takes precedence. An integer selects a GPU, `cpu` forces CPU, and `null` inherits the shell's GPU visibility. Check for overlapping allocations and compare aggregate throughput, evaluation time, memory use and waiting between seeds before increasing concurrency.
 

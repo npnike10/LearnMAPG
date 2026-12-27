@@ -1,5 +1,6 @@
 """Offline workspace lifecycle tests. The disposable repos have a local W&B test double."""
 
+import json
 import os
 from pathlib import Path
 import shlex
@@ -25,6 +26,33 @@ def test_example_plan_and_distributed_option(tmp_path):
     path.write_text(yaml.safe_dump(spec))
     for host in ("titan", "a4000"):
         assert plan.resolve("mappo", "lbf", config=path, machine=host).spec == spec
+
+
+def test_batch_preserves_reviewed_sweeps_and_both_training_commands(tmp_path):
+    rows, originals = [], {}
+    for path in sorted((config.HERE / "sweeps").glob("mappo_*.yaml")):
+        if ".example." in path.name:
+            continue
+        spec = config.load(path)
+        values = config.constants(spec)
+        rows.append(dict(family=values["tune_family"], machine=values["tune_machine"]))
+        originals[spec["name"]] = spec
+    path = tmp_path / "plan.yaml"
+    path.write_text(yaml.safe_dump(dict(algorithm="mappo", sweeps=rows)))
+    for host in {row["machine"] for row in rows}:
+        for job in plan.batch(path, host):
+            original = originals.pop(job.name)
+            assert job.spec == original
+            # Reassigning a journal to a different host changes the protocol
+            # ID, but must preserve the exact commands sent to both seeds.
+            other = "omen" if host != "omen" else "titan"
+            moved = plan.resolve("mappo", config.constants(job.spec)["tune_family"], machine=other)
+            sample = dict(lr=.0003, entropy_coef=.003, eps_clip=.2, q_nstep=10)
+            first, second = [dict(config.constants(s), **sample) for s in (original, moved.spec)]
+            for key in ("tune_seed_a", "tune_seed_b"):
+                assert (config.training_command("python", first, first[key])
+                        == config.training_command("python", second, second[key]))
+    assert rows and not originals
 
 
 def test_batch_all_hosts_validate_before_filtering(tmp_path):
@@ -95,23 +123,28 @@ from pathlib import Path
 import yaml
 class Api:
     def sweep(self, path):
-        assert path == "example/Marginal-Rewards/abc123"
+        assert path.startswith("example/Marginal-Rewards/")
         self.config = yaml.safe_load(Path(os.environ['CFG']).read_text())
+        if path.endswith("/wrong"):
+            self.config["run_cap"] = -1
         self.state = "RUNNING"
         return self
 if __name__ == "__main__":
-    assert sys.argv[1:] == ["agent", "example/Marginal-Rewards/abc123"]
+    spec = yaml.safe_load(Path(os.environ['CFG']).read_text())
+    expected = {"mappo_lbf": "abc123", "mappo_vmas_sampling": "xyz456"}[spec["name"]]
+    assert sys.argv[1:] == ["agent", f"example/Marginal-Rewards/{expected}"]
     assert os.environ['CUDA_VISIBLE_DEVICES'] == ''
     assert os.environ['OMP_NUM_THREADS'] == '1'
     assert os.environ['TUNING_MACHINE'] == 'titan'
-    assert os.environ['TUNING_SWEEP_ID'] == 'abc123'
+    assert os.environ['TUNING_SWEEP_ID'] == expected
+    assert os.environ['TUNING_PROTOCOL'] == spec['parameters']['tune_id']['value']
     assert os.environ['WANDB_ENTITY'] == 'example'
     assert os.environ['WANDB_PROJECT'] == 'Marginal-Rewards'
     root = Path(os.environ['WANDB_DIR'])
     assert Path('results').resolve() == root / 'results'
     assert Path.cwd().parent == root / 'results-worktrees'
     (root / 'wandb').mkdir(exist_ok=True)
-    (root / 'wandb' / str(os.getpid())).touch()
+    (root / 'wandb' / str(os.getpid())).write_text(expected)
     for i in range(200):
         if (root / 'done').exists():
             break
@@ -137,7 +170,7 @@ def repo(tmp_path, monkeypatch):
     monkeypatch.setenv("WANDB_MODE", "disabled")
     monkeypatch.setenv("WANDB_BASE_URL", "http://127.0.0.1:9")
     monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
-    for key in ("TUNING_JOURNAL_DIR", "TUNING_BEST_PARAMS"):
+    for key in ("TUNING_JOURNAL_DIR", "TUNING_BEST_PARAMS", "TUNING_STORAGE_URL"):
         monkeypatch.delenv(key, raising=False)
     root = tmp_path / "main checkout"
     root.mkdir()
@@ -161,6 +194,16 @@ def repo(tmp_path, monkeypatch):
     run(root, "git", "-c", "user.name=Test", "-c", "user.email=offline@example.invalid",
         "commit", "-qm", "initial")
     return root
+
+
+@pytest.fixture
+def fake_tmux(repo, monkeypatch):
+    """Record window requests without running any of the commands in them."""
+    tmux = repo / "tmux"
+    tmux.write_text('#!/bin/sh\n[ "$1" = list-sessions ] || echo "$@" >> windows\n')
+    tmux.chmod(0o700)
+    monkeypatch.setenv("PATH", str(repo) + os.pathsep + os.environ["PATH"])
+    return repo / "windows"
 
 
 def prepare(repo):
@@ -187,6 +230,62 @@ def test_rebalance_before_sweep_and_reject_invalid_start(repo):
     assert not (repo / "wandb").exists()
 
 
+def test_failed_preflight_allows_retry_and_recovery_only_reads(repo, fake_tmux):
+    (repo / "torch.py").write_text(
+        'import os\nclass cuda:\n    def is_available(): return os.environ["CUDA_VISIBLE_DEVICES"] == "0"\n')
+    run(repo, "git", "add", "torch.py")
+    run(repo, "git", "-c", "user.name=Test", "-c", "user.email=offline@example.invalid",
+        "commit", "-qm", "simulate one visible device")
+    args = ["mappo", "lbf", "--machine", "titan", "--devices", "0"]
+    cli(repo, *args, "1")
+    state = repo / "results/tuning/workspaces" / tree(repo).name
+    before = (state / "workspace.json").read_bytes()
+    assert "Use start" in cli(repo, "agents", "mappo_lbf", "typo", ok=False)
+    assert "different reviewed" in cli(repo, "start", "mappo_lbf", "wrong", ok=False)
+    assert "Selected GPU unavailable" in cli(repo, "start", "mappo_lbf", "abc123", ok=False)
+    assert not fake_tmux.exists() and (state / "workspace.json").read_bytes() == before
+    assert all("abc123" not in p.read_text() for p in state.glob("*.env"))
+    cli(repo, *args)
+    cli(repo, "start", "mappo_lbf", "abc123")
+    assert len(fake_tmux.read_text().splitlines()) == 1
+    manifest = json.loads((state / "workspace.json").read_text())
+    assert manifest["started"] and manifest["sweep_id"] == "abc123" and manifest["devices"] == [0]
+    original = {p: p.stat().st_mtime_ns for p in state.iterdir()}
+    assert "Cannot assign" in cli(repo, "agents", "mappo_lbf", "typo", ok=False)
+    out = cli(repo, "agents", "mappo_lbf", "abc123")
+    assert out.count("TUNING_SWEEP_ID=abc123 python -m wandb agent") == 1
+    assert original == {p: p.stat().st_mtime_ns for p in state.iterdir()}
+
+
+def test_distributed_preflight_precedes_assignment(repo, fake_tmux):
+    pytest.importorskip("psycopg")
+    pytest.importorskip("optuna")
+    spec, _ = config.build("mappo", "lbf", 10_000_000, [1000, 2000], count=15)
+    (repo / "shared.yaml").write_text(yaml.safe_dump(spec))
+    cli(repo, "mappo", "lbf", "--config", "shared.yaml", "--machine", "titan", "--devices", "cpu")
+    state = repo / "results/tuning/workspaces" / tree(repo).name
+    assert "TUNING_STORAGE_URL" in cli(repo, "start", "mappo_lbf", "abc123", ok=False)
+    assert not json.loads((state / "workspace.json").read_text())["sweep_id"]
+    assert not fake_tmux.exists() and not (repo / "wandb").exists()
+
+
+def test_distributed_agent_rechecks_own_terminal(repo, fake_tmux, monkeypatch):
+    url = os.getenv("TUNING_TEST_POSTGRES_URL")
+    if not url:
+        pytest.skip("TUNING_TEST_POSTGRES_URL is unset")
+    spec, _ = config.build("mappo", "lbf", 10_000_000, [1000, 2000], count=15)
+    (repo / "shared.yaml").write_text(yaml.safe_dump(spec))
+    monkeypatch.setenv("TUNING_STORAGE_URL", url)
+    cli(repo, "mappo", "lbf", "--config", "shared.yaml", "--machine", "titan", "--devices", "cpu")
+    cli(repo, "start", "mappo_lbf", "abc123")
+    assert "--storage-only &&" in fake_tmux.read_text()
+    out = cli(repo, "agents", "mappo_lbf", "abc123")
+    command, = [s for s in out.splitlines() if "wandb agent" in s]
+    monkeypatch.delenv("TUNING_STORAGE_URL")
+    assert "TUNING_STORAGE_URL" in run(repo, "bash", "-c", command, ok=False)
+    assert not (repo / "wandb").exists()
+
+
 def test_workspace_guard_rejects_wrong_assignment(monkeypatch):
     pytest.importorskip("optuna")
     from tuning import wrapper
@@ -203,7 +302,7 @@ def test_workspace_guard_rejects_wrong_assignment(monkeypatch):
         wrapper.execute(parent)
 
 
-def test_two_worktrees_share_outputs_and_keep_revisions(repo):
+def test_two_worktrees_share_outputs_and_keep_revisions(repo, fake_tmux):
     output = prepare(repo)
     assert output.count("python -m wandb sweep") == 2 and "wandb agent" not in output
     assert not (repo / "wandb").exists()
@@ -216,6 +315,7 @@ def test_two_worktrees_share_outputs_and_keep_revisions(repo):
     run(repo, "git", "-c", "user.name=Test", "-c", "user.email=offline@example.invalid",
         "commit", "--allow-empty", "-qm", "an unrelated change")
     assert run(first, "git", "rev-parse", "HEAD") == before != run(repo, "git", "rev-parse", "HEAD")
+    cli(repo, "start", "mappo_lbf", "abc123")
     commands = cli(repo, "agents", "mappo_lbf", "abc123")
     assert commands.count("python -m wandb agent") == 2 and "secret-test-only" not in commands
     assert "already assigned" in cli(repo, "agents", "mappo_vmas_sampling", "abc123", ok=False)
@@ -248,26 +348,29 @@ def test_refuse_modified_checkout_or_yaml(repo):
 
 
 @pytest.mark.skipif(not shutil.which("tmux"), reason="tmux required for session test")
-def test_one_command_start_and_busy_cleanup(repo, monkeypatch):
+def test_two_concurrent_sweeps_and_busy_cleanup(repo, monkeypatch):
     with tempfile.TemporaryDirectory() as socket_dir:
         monkeypatch.setenv("TMUX_TMPDIR", socket_dir)
         prepare(repo)
         try:
             out = cli(repo, "start", "mappo_lbf", "abc123")
             assert "Opened 2 windows" in out
+            cli(repo, "start", "mappo_vmas_sampling", "xyz456")
             for _ in range(80):
-                if len(list((repo / "wandb").glob("*"))) == 2:
+                if len(list((repo / "wandb").glob("*"))) == 3:
                     break
                 time.sleep(.1)
-            assert len(list((repo / "wandb").glob("*"))) == 2
+            assert sorted(p.read_text() for p in (repo / "wandb").glob("*")) == [
+                "abc123", "abc123", "xyz456"]
             assert "Already started" in cli(repo, "start", "mappo_lbf", "abc123", ok=False)
             assert "Busy" in cli(repo, "clean", "mappo_lbf", "--incomplete", ok=False)
             assert "already active" in run(repo, "bash", "-c", 'source "$1" agent-1',
                                            "test", tree(repo) / "tuning/activate.sh", ok=False)
         finally:
             (repo / "done").touch()
-            subprocess.run(["tmux", "-S", f"{socket_dir}/tmux-{os.getuid()}/default",
-                            "kill-session", "-t", "=tune-mappo_lbf"], capture_output=True)
+            for name in ("mappo_lbf", "mappo_vmas_sampling"):
+                subprocess.run(["tmux", "-S", f"{socket_dir}/tmux-{os.getuid()}/default",
+                                "kill-session", "-t", f"=tune-{name}"], capture_output=True)
 
 
 def completed_study(repo, family, sweep):
@@ -304,11 +407,11 @@ def completed_study(repo, family, sweep):
     best.save_best(repo, spec, sweep, winner["metadata"])
 
 
-def test_auto_cleanup_preserves_data_and_skips_incomplete(repo):
+def test_auto_cleanup_preserves_data_and_skips_incomplete(repo, fake_tmux):
     pytest.importorskip("optuna")
     prepare(repo)
-    cli(repo, "agents", "mappo_lbf", "first")
-    cli(repo, "agents", "mappo_vmas_sampling", "second")
+    cli(repo, "start", "mappo_lbf", "first")
+    cli(repo, "start", "mappo_vmas_sampling", "second")
     completed_study(repo, "lbf", "first")
     results = repo / "results/tuning"
     saved = {f: (results / f).read_bytes() for f in ("best_params.json", "epymarl-first.log")}
@@ -324,3 +427,19 @@ def test_auto_cleanup_preserves_data_and_skips_incomplete(repo):
     completed_study(repo, "vmas_sampling", "second")
     cli(repo, "clean", "--finished")
     assert len(run(repo, "git", "worktree", "list").splitlines()) == 1
+
+
+def test_only_explicit_audited_retune_replaces_winner(repo):
+    pytest.importorskip("optuna")
+    prepare(repo)
+    completed_study(repo, "lbf", "original")
+    path = repo / "results/tuning/best_params.json"
+    first = path.read_bytes()
+    completed_study(repo, "lbf", "retune")
+    report = [sys.executable, "-B", "-m", "tuning.report", "tuning/sweeps/mappo_lbf.yaml"]
+    run(repo, *report, "retune")
+    run(repo, *report, "missing", "--replace-best", ok=False)
+    assert path.read_bytes() == first
+    run(repo, *report, "retune", "--replace-best")
+    run(repo, *report, "original")
+    assert json.loads(path.read_text())["mappo"]["lbf"]["sweep_id"] == "retune"

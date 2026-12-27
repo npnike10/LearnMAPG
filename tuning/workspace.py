@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 from . import machine_status, plan, worktrees
-from .config import PROJECT, ROOT, load, revision
+from .config import PROJECT, ROOT, constants, load, revision
 
 
 def activation(w, slot="review"):
@@ -47,18 +47,27 @@ def agent_commands(w, sweep_id, *, start=False):
         if (session in sessions.stdout.splitlines() or w.started
                 or any(s == sweep_id for s, _ in machine_status.live())):
             raise ValueError(f"Already started or session exists. Check tmux ls and {session}.")
-        w.run(f"python -m tuning.check_assignment {sweep_id}")
-    w.assign(sweep_id)
-    commands = [f'({activation(w, f"agent-{i}")} && python -m wandb agent '
+    elif not w.sweep_id:
+        raise ValueError(f"No sweep assigned to {w.name}. Use start for the first launch.")
+
+    w.run(f"python -m tuning.check_assignment {sweep_id}")
+    # A tmux server may have a different environment from the review terminal.
+    distributed = constants(load(w.config))["tune_backend"] == "postgresql"
+    storage_check = "python -m tuning.check_assignment --storage-only && " if distributed else ""
+    commands = [f'({activation(w, f"agent-{i}")} && {storage_check}'
+                f'TUNING_SWEEP_ID={sweep_id} python -m wandb agent '
                 f'"$WANDB_ENTITY/{PROJECT}/{sweep_id}")' for i in range(1, len(w.devices)+1)]
     if not start:
         print(f"\n{w.name} | {w.sweep_id} | run each missing line once in its own tmux window")
         for command, device in zip(commands, w.devices):
             print(f"{command}  # device {device}")
         return
-    # Check every device and slot before any agent can request a configuration.
+    # Failed preflight leaves a new workspace free to rebalance and retry.
+    w.prepare_slots()
     for i in range(1, len(w.devices) + 1):
         subprocess.run(["bash", "-c", activation(w, f"agent-{i}")], cwd=ROOT, check=True)
+    w.sweep_id = sweep_id
+    w.save()
     for i, command in enumerate(commands, 1):
         window = ["new-session", "-d", "-s", session] if i == 1 else [
             "new-window", "-d", "-t", f"={session}:"]

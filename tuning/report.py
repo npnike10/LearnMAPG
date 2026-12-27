@@ -75,8 +75,11 @@ def main():
     parser.add_argument("sweep", type=Path)
     parser.add_argument("sweep_id")
     parser.add_argument("--final-seeds", nargs="+", type=int, default=[])
-    parser.add_argument("--check-complete", action="store_true",
-                        help="Verify completion and Git revision without writing a report")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check-complete", action="store_true",
+                      help="Verify completion and Git revision without writing a report")
+    mode.add_argument("--replace-best", action="store_true",
+                      help="Explicitly select this completed sweep in best_params.json after audit")
     args = parser.parse_args()
     spec = load(args.sweep)
     values, _ = verify(spec, args.final_seeds)
@@ -100,8 +103,7 @@ def main():
     if report["winner"] is None:
         raise SystemExit("INCOMPLETE: review missing, failed or interrupted trials before selection.")
     winner = report["winner"]
-    # An audit of an older sweep must not replace a newer selection.
-    save_best(ROOT, spec, args.sweep_id, winner, replace=False)
+    save_best(ROOT, spec, args.sweep_id, winner, replace=args.replace_best)
     print(f"Actual training steps: {report['training_steps']}")
     print(f"Winner {winner['parent_run_id']} | AUC {winner['final_mean_auc']} | "
           f"average return {winner['mean_return']}")

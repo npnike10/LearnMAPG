@@ -6,7 +6,8 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from .config import constants
+from .config import constants, load
+from .verify import compare
 
 
 def select_winner(spec, trials):
@@ -32,11 +33,20 @@ def select_winner(spec, trials):
     return max(complete, key=lambda t: (t["final_auc"], -t["trial_number"]))
 
 
-def save_best(root, spec, sweep_id, winner, *, replace=True):
-    """Merge under a separate lock so concurrent sweeps cannot lose each other's entries."""
+def save_best(root, spec, sweep_id, winner, *, replace=False):
+    """Index the first winner. Only an explicit audited retune can replace it."""
     path = Path(os.environ.get("TUNING_BEST_PARAMS", root / "results/tuning/best_params.json"))
     params = winner["params"]
     algorithm, family = params["tune_algorithm"], params["tune_family"]
+    # A shorter check can finish before production. Compare the scientific
+    # settings with the pinned preset, allowing different hosts and storage.
+    reference = root / "tuning/sweeps" / f"{algorithm}_{family}.yaml"
+    if not replace and reference.is_file():
+        try:
+            compare(constants(load(reference)), constants(spec))
+        except ValueError as exc:
+            print(f"Skipped indexing {sweep_id} in {path}. {exc} vs {reference.name}.")
+            return
     entry = {"sweep_id": sweep_id, "run_id": winner["parent_run_id"]}
     entry.update({k: params[k] for k, setting in spec["parameters"].items() if "value" not in setting})
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -45,6 +55,10 @@ def save_best(root, spec, sweep_id, winner, *, replace=True):
         index = json.loads(path.read_text()) if path.exists() else {}
         families = index.setdefault(algorithm, {})
         if not replace and family in families:
+            current = families[family]["sweep_id"]
+            if current != sweep_id:
+                print(f"Kept {current} for {algorithm}/{family} in {path}. "
+                      f"Use tuning.report with --replace-best to select {sweep_id}.")
             return
         families[family] = entry
         payload = json.dumps(index, indent=2, sort_keys=True, allow_nan=False) + "\n"

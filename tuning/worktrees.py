@@ -144,12 +144,11 @@ class Workspace:
         return subprocess.run(["bash", "-c", 'source "$1" && ' + command, "check", self.activate],
                               cwd=ROOT, check=True, **kwargs)
 
-    def assign(self, sweep_id):
-        self.sweep_id = sweep_id
-        self.save()
+    def prepare_slots(self):
+        """Write device settings for preflight without binding a W&B sweep."""
         for i, device in enumerate(self.devices, 1):
             values = agent_environment(self.machine, device, self.threads)
-            self._variables(f"agent-{i}.env", dict(values, TUNING_SWEEP_ID=sweep_id))
+            self._variables(f"agent-{i}.env", values)
 
     def finished(self):
         if not self.ready or not self.sweep_id:
