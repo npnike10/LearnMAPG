@@ -54,6 +54,7 @@ def processes():
 def live():
     """Include manual agents and managed agents. Group seeds by sweep and GPU."""
     rows = defaultdict(lambda: {"agents": 0, "seeds": 0, "rates": [], "task": ""})
+    seen_seeds = set()
     for proc, cwd in processes():
         try:
             args = (proc / "cmdline").read_bytes().decode(errors="replace").strip("\0").split("\0")
@@ -76,6 +77,12 @@ def live():
                 continue
             if not sweep or not sweep.isalnum():
                 continue
+            # Forked environment workers inherit the trainer's argv and W&B run ID.
+            if not agent and env.get("WANDB_RUN_ID"):
+                seed = (sweep, env["WANDB_RUN_ID"])
+                if seed in seen_seeds:
+                    continue
+                seen_seeds.add(seed)
             device = env.get("CUDA_VISIBLE_DEVICES", "inherit") or "cpu"
             row = rows[sweep, device]
             if agent:
