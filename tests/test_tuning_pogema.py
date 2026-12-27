@@ -27,7 +27,11 @@ def test_reviewed_europa_sweep(capsys, monkeypatch):
     monkeypatch.setenv("WANDB_PROJECT", config.PROJECT)
     verify.review(path, sweep_id="review123")
     output = capsys.readouterr().out
-    assert "TUNING_MACHINE=europa " in output
+    agents = [line for line in output.splitlines() if "wandb agent " in line]
+    assert len(agents) == 4
+    assert all("CUDA_VISIBLE_DEVICES= TUNING_MACHINE=europa " in line and
+               "OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m wandb agent " in line
+               for line in agents)
     assert "src/config/envs/pogema_lifelong_random_8.yaml" in output
     assert "2000000–2000999" in output
 

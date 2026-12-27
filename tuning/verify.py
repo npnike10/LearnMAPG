@@ -107,7 +107,7 @@ def review(path, final_seeds=(), comparisons=(), sweep_id=None):
     else:
         print("Use one local filesystem on the selected machine for TUNING_JOURNAL_DIR.")
     if not sweep_id:
-        print(f'Create manually once: wandb sweep --entity "${{WANDB_ENTITY:?}}" '
+        print(f'Create manually once: python -m wandb sweep --entity "${{WANDB_ENTITY:?}}" '
               f'--project {PROJECT} {shlex.quote(str(path))}')
         print("Set SWEEP_ID to the returned ID. Run each chosen agent in its own terminal.")
     for name, profile in profiles(values).items():
@@ -119,7 +119,7 @@ def review(path, final_seeds=(), comparisons=(), sweep_id=None):
                 f"CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES={'' if device == 'cpu' else device} "
             )
             print(f'{gpu}TUNING_MACHINE={name} OMP_NUM_THREADS={threads} MKL_NUM_THREADS={threads} '
-                  f'wandb agent "${{WANDB_ENTITY:?}}/{PROJECT}/{sweep_id or "${SWEEP_ID:?}"}"')
+                  f'python -m wandb agent "${{WANDB_ENTITY:?}}/{PROJECT}/{sweep_id or "${SWEEP_ID:?}"}"')
 
 
 def main():

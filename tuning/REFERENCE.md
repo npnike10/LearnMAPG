@@ -7,13 +7,12 @@
 Run from the repository root on Linux with the working EPyMARL environment active. Check that tmux is installed. Use the same Git revision and Optuna version across participating hosts.
 
 ```bash
-tmux -V
-python -m venv --system-site-packages results/tuning/venv
-source results/tuning/venv/bin/activate
-python -m pip install -r tuning/requirements.txt
+bash tuning/setup.sh
 ```
 
-If `local.env` is missing, copy `local.env.example` to `local.env`. Set `WANDB_ENTITY` and `WANDB_PROJECT=Marginal-Rewards` there to select the destination. Run `source local.env` in the review window and each new agent window.
+Setup creates or reuses `results/tuning/venv` with the base environment's PyTorch. It installs the tuning tools, LBF, RWARE, VMAS, POGEMA with its pinned Toolbox generator, and Jumanji Cleaner with CPU JAX. Run it again after dependency changes, between sweeps.
+
+Setup creates `local.env` only if missing. Set `WANDB_ENTITY` and `WANDB_PROJECT=Marginal-Rewards` there. Follow the [launch checklist](README.md) to activate the environment in each tmux window.
 
 If `local.env` exports `WANDB_API_KEY` or you already have a saved W&B login on this host, skip login. Otherwise run `python -m wandb login` once under your account on this host. Keep credentials out of Git. Editing training defaults changes the protocol ID.
 
@@ -83,7 +82,7 @@ training on 8, 16 and 32 agents, changing only `--env-config` to the matching
 shared preset for each task. Keep the other command arguments, including
 `target_update_interval_or_tau=0.01`.
 
-Use [the POGEMA dependencies](../README.md#experiments-in-pogema) in the tuning environment. Choose `pogema_lifelong_random_8`, `pogema_lifelong_random_16` or `pogema_lifelong_random_32` for both the family and `--env-config`. Each uses MAPPO’s general `mappo` preset and needs no `env_args` overrides. Agree on the host, two tuning seeds, budget and full T first. T must be divisible by 40 and at least 102,400 steps so each interval fits a 10 × 256 rollout.
+For a new sweep, choose `pogema_lifelong_random_8`, `pogema_lifelong_random_16` or `pogema_lifelong_random_32` for both the family and `--env-config`. Each uses MAPPO’s general `mappo` preset and needs no `env_args` overrides. Agree on the host, two tuning seeds, budget and full T first. T must be divisible by 40 and at least 102,400 steps so each interval fits a 10 × 256 rollout.
 
 ```bash
 python -m tuning.prepare mappo "$TASK" --machine "$HOST" \

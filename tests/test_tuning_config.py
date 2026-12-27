@@ -226,7 +226,7 @@ def test_prepare_and_review_only_print_manual_commands(tmp_path, monkeypatch, ca
     report = capsys.readouterr().out
     assert "test-commit" in report and "125000" in report and "500000" in report
     assert "target_update_interval_or_tau=0.01 (was 200)" in report
-    assert "wandb sweep " in report and shlex.quote(str(path)) in report
+    assert "python -m wandb sweep " in report and shlex.quote(str(path)) in report
     assert ("TUNING_STORAGE_URL" in report) is distributed
     verify.review(path, sweep_id="abc123")
     agents = capsys.readouterr().out
@@ -234,7 +234,7 @@ def test_prepare_and_review_only_print_manual_commands(tmp_path, monkeypatch, ca
     counts = {"titan": 3}
     if distributed:
         counts.update(omen=1, a4000=1, europa=1)
-    assert agents.count("wandb agent ") == sum(counts.values())
+    assert agents.count("python -m wandb agent ") == sum(counts.values())
     for name, count in counts.items():
         assert agents.count(f"TUNING_MACHINE={name} ") == count
     assert "/Marginal-Rewards/abc123" in agents

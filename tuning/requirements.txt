@@ -2,3 +2,6 @@
 wandb==0.21.3
 optuna==4.5.0
 psycopg[binary]==3.2.10
+lbforaging==2.0.0
+rware==2.0.0
+vmas[gymnasium]==1.5.2

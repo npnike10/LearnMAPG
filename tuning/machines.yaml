@@ -11,4 +11,9 @@ a4000:
     rware: [0, 1, 2, 3]
     vmas_dropout: [0, 1]
     vmas_dispersion: [2, 3]
-europa: {devices: [null], threads: 1}
+europa:
+  devices: [null]
+  threads: 1
+  devices_by_family:
+    # POGEMA collection scaled to four seed pairs on CPU.
+    pogema_lifelong_random_8: [cpu, cpu, cpu, cpu]
