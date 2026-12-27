@@ -118,12 +118,13 @@ def test_reviewed_vmas_sweeps(family, machine, options):
     assert updates["env_args"] == args
 
 
-@pytest.mark.parametrize("family,devices", [
-    ("rware", [0, 1, 2, 3]),
-    ("vmas_dropout", [0, 1]),
-    ("vmas_dispersion", [2, 3]),
+@pytest.mark.parametrize("family,machine,devices", [
+    ("rware", "a4000", [0, 1, 2, 3]),
+    ("vmas_dropout", "a4000", [0, 1]),
+    ("vmas_dispersion", "a4000", [2, 3]),
+    ("vmas_sampling", "titan", [0, 1, 2]),
 ])
-def test_a4000_agent_commands(family, devices, capsys, monkeypatch):
+def test_gpu_agent_commands(family, machine, devices, capsys, monkeypatch):
     path = config.HERE / "sweeps" / f"mappo_{family}.yaml"
     monkeypatch.setenv("WANDB_PROJECT", config.PROJECT)
     verify.review(path, sweep_id="review123")
@@ -132,7 +133,7 @@ def test_a4000_agent_commands(family, devices, capsys, monkeypatch):
     for device, agent in zip(devices, agents):
         assert f"CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES={device} " in agent
         assert "OMP_NUM_THREADS=1 MKL_NUM_THREADS=1" in agent
-        assert "TUNING_MACHINE=a4000 " in agent and "/Marginal-Rewards/review123" in agent
+        assert f"TUNING_MACHINE={machine} " in agent and "/Marginal-Rewards/review123" in agent
 
 
 @pytest.mark.parametrize("seeds,final", [
@@ -230,10 +231,12 @@ def test_prepare_and_review_only_print_manual_commands(tmp_path, monkeypatch, ca
     verify.review(path, sweep_id="abc123")
     agents = capsys.readouterr().out
     assert "wandb sweep " not in agents
-    names = {"omen", "titan", "a4000", "europa"} if distributed else {"titan"}
-    assert agents.count("wandb agent ") == len(names)
-    for name in names:
-        assert f"TUNING_MACHINE={name} " in agents
+    counts = {"titan": 3}
+    if distributed:
+        counts.update(omen=1, a4000=1, europa=1)
+    assert agents.count("wandb agent ") == sum(counts.values())
+    for name, count in counts.items():
+        assert agents.count(f"TUNING_MACHINE={name} ") == count
     assert "/Marginal-Rewards/abc123" in agents
     with pytest.raises(ValueError):
         verify.review(path, final_seeds=[108])
