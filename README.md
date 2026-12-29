@@ -357,6 +357,13 @@ EPyMARL defines yaml configuration files for algorithms and environments under `
 
 Further environment configs (provided to the main script via `--env-config=...`) can be found in `src/config/envs`. Algorithm configs specifying algorithms and their hyperparameters (provided to the main script via `--config=...`) can be found in `src/config/algs`. To change hyperparameters or define a new algorithm, you can modify these yaml config files or create new ones.
 
+**DAE-MAPPO** adapts [DAE](https://proceedings.mlr.press/v162/li22w.html) temporal weighting to MAPPO's n-step targets. Two recurrent models learn immediate team rewards in the same units as the critic's reward inputs (standardized by default).
+
+```sh
+python src/main.py --config=dae_mappo --env-config=gymma with \
+  env_args.key=lbforaging:Foraging-2s-9x9-3p-2f-coop-v3 env_args.time_limit=50 dae_beta=0.8
+```
+
 To train **DAE-MAPPO-GT** on LBF, select the LBF reward oracle and set `dae_beta` (default `0.8`).
 
 ```sh
