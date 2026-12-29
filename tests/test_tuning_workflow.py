@@ -27,13 +27,15 @@ assert 'WANDB_SWEEP_ID' not in os.environ and 'TUNING_STORAGE_URL' not in os.env
 assert os.environ['WANDB_PROJECT'] == 'Marginal-Rewards'
 args = SimpleNamespace(t_max=40000, test_interval=1000, batch_size_run=10,
                        test_nepisode=100, common_reward=True, test_initial=True, test_final=True)
-logger = SimpleNamespace(stats={'test_return_mean': []})
+logger = SimpleNamespace(stats={'test_return_mean': [], 'rewards_r_mean': []})
 offset = int(sys.argv[1]) == 201
 with ExitStack() as stack:
     control = RunControl.from_env(args, stack)
     for i in range(21):
         step = i*1000 + (offset and i > 0)
         logger.stats['test_return_mean'].append((step, float(sys.argv[2])+2*offset))
+        # Reward model diagnostics deliberately rank the trials in reverse.
+        logger.stats['rewards_r_mean'].append((step, -float(sys.argv[2])))
         if not control.evaluated(step, logger):
             break
 """
@@ -47,7 +49,8 @@ def parent(spec, index):
     return run
 
 
-def test_two_children_per_trial_to_winner(monkeypatch, tmp_path):
+@pytest.mark.parametrize("algorithm", ["mappo", "drmappo"])
+def test_two_children_per_trial_to_winner(monkeypatch, tmp_path, algorithm):
     monkeypatch.setattr(wrapper, "ROOT", tmp_path)
     monkeypatch.delenv("TUNING_JOURNAL_DIR", raising=False)
     monkeypatch.delenv("TUNING_BEST_PARAMS", raising=False)
@@ -56,7 +59,7 @@ def test_two_children_per_trial_to_winner(monkeypatch, tmp_path):
     monkeypatch.setenv("TUNING_STORAGE_URL", "private")
     monkeypatch.setenv("WANDB_SWEEP_ID", "mock123")
     monkeypatch.setenv("TUNING_IDLE_SECONDS", "10")
-    spec, _ = build("mappo", "lbf", 40000, [101, 201], machine="omen")
+    spec, _ = build(algorithm, "lbf", 40000, [101, 201], machine="omen")
     # Decreasing performance ensures the first configuration wins and some are pruned.
     monkeypatch.setattr(wrapper, "training_command", lambda python, params, seed: [
         sys.executable, "-c", CHILD, str(seed), str(10 - round(params["lr"] * 10000))])
@@ -66,6 +69,8 @@ def test_two_children_per_trial_to_winner(monkeypatch, tmp_path):
     for i in range(10):
         assert not index.exists()
         run = parent(spec, i)
+        if algorithm == "drmappo":
+            run.config["lr_R"] = .005 / (i + 1)
         result = wrapper.execute(run)
         records.append(result)
         child_ids.update(run.summary["seed_run_ids"])
@@ -76,9 +81,10 @@ def test_two_children_per_trial_to_winner(monkeypatch, tmp_path):
         assert published == expected
     assert len(child_ids) == 20
     assert any(r["state"] == "PRUNED" for r in records)
-    assert json.loads(index.read_text()) == {"mappo": {"lbf": {
+    assert json.loads(index.read_text()) == {algorithm: {"lbf": {
         "sweep_id": "mock123", "run_id": "parent0",
         "lr": .0001, "entropy_coef": .009, "q_nstep": 5, "eps_clip": .2,
+        **({"lr_R": .005} if algorithm == "drmappo" else {}),
     }}}
     stored = read_study(**wrapper.study_options("mock123", constants(spec)))
     assert records == stored

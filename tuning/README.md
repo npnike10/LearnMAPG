@@ -13,13 +13,13 @@ tmux new -s tuning -n review -c "$PWD"
 # One sweep from tuning/sweeps/mappo_vmas_sampling.yaml
 python -m tuning.workspace mappo vmas_sampling --machine titan --devices 0 1
 
-# Or this host's rows of an edited copy of batch.example.yaml
-python -m tuning.workspace batch tuning/my-plan.yaml --machine titan
+# Or this host's learned DRMAPPO sweeps (use titan, europa or omen)
+python -m tuning.workspace batch tuning/batch.drmappo.yaml --machine titan
 ```
 
 **3. Review** the device load and run the printed `cat` command for each sweep. Check the YAML and verification output. Preparation starts nothing.
 
-**4. Create and start each sweep yourself.** Run its printed W&B creation command once. Paste the short ID from the W&B link into the printed `start` command. It opens one tmux window per agent in a new session.
+**4. Create and start each sweep yourself.** Run its printed W&B command once, including the parentheses. Paste the short ID from the W&B link into the printed `start` command. It opens one tmux window per agent in a new session.
 
 **5. Monitor.** Use `python -m tuning.workspace status`. Press `Ctrl+b`, then `d` to detach. Reconnect with `tmux attach -t tuning` or the printed sweep session name.
 

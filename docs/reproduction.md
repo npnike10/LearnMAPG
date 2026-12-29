@@ -3,6 +3,22 @@
 Run commands from the repository root with the relevant dependencies installed.
 Analysis scripts live in `scripts/analysis/`.
 
+## Learned DRMAPPO tuning
+
+The [eight DRMAPPO sweeps](../tuning/batch.drmappo.yaml) match MAPPO's
+representative tasks, horizons, evaluation schedules, 15 configurations per task
+and training seeds 1000 and 2000. Each algorithm is tuned independently.
+Selection uses mean original team return AUC across seeds.
+
+The [search space](../tuning/algorithms/drmappo.yaml) adds an independent
+log-uniform reward learning rate `lr_R` from 0.0001 to 0.005 to MAPPO's four
+parameters. This range includes our default of 0.0005 and the 0.0025 used
+for Dr.ReinforceR in [Castellini et al., Table 1](https://arxiv.org/pdf/2012.11258#page=24).
+Our PPO adaptation uses Adam for the reward model. The
+[original implementation](https://github.com/opocaj92/Difference-Rewards-Policy-Gradients/blob/8a8fdbed176bcab2cde0f02d26ee04f4d9d0baff/src/learners/drreinforcer_learner.py#L21)
+uses RMSprop. The model predicts standardized immediate team reward from
+state and joint action. It updates from the first batch with no warmup or freezing.
+
 ## Jumanji Cleaner
 
 The [shared task](../src/config/envs/jumanji_cleaner_10x10x10a.yaml) uses

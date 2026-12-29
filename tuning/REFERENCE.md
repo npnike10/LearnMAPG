@@ -18,6 +18,11 @@ hosts preparing a shared plan.
 
 ## Multiple sweeps
 
+For the [learned DRMAPPO batch](batch.drmappo.yaml), run the [checklist](README.md)
+on TITAN, Europa and OMEN. The [preset](algorithms/drmappo.yaml) adds an independent
+reward learning rate (`lr_R`) to the four MAPPO search parameters. Only the batch
+plan specifies the CPU and GPU split. Check memory and load before each start.
+
 Use [batch.example.yaml](batch.example.yaml) as a template. Keep the same plan
 on all hosts and run the [checklist](README.md) with each host's own
 `--machine`. Every row is validated. Only local rows get worktrees. No host

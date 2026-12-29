@@ -146,10 +146,11 @@ def build(algorithm, family, horizon, seeds, *, count=None, machine=None):
             raise ValueError(f"Invalid protocol setting: {key}")
     if effective["test_interval"] < effective["batch_size_run"] * limit:
         raise ValueError("A rollout could skip an evaluation grid point")
-    if algorithm == "mappo":
-        if effective["learner"] != "ppo_learner" or any(
+    ppo_learners = {"mappo": "ppo_learner", "drmappo": "drmappo_learner"}
+    if algorithm in ppo_learners:
+        if effective["learner"] != ppo_learners[algorithm] or "learner" in search or any(
                 effective[k] != 10 or k in search for k in ("batch_size", "buffer_size")):
-            raise ValueError("Expected MAPPO updates from each 10-episode rollout")
+            raise ValueError(f"Expected {algorithm.upper()} updates from each 10-episode rollout")
     if effective["parallel_backend"] == "vmas" and not (
             effective["env"] == "gymma" and task.startswith("vmas-")):
         raise ValueError("Native VMAS requires a vmas- task in Gymma")

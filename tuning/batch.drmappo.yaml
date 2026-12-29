@@ -1,0 +1,12 @@
+# One device per simultaneous pair of training seeds. Check host load before starting.
+algorithm: drmappo
+match: mappo
+sweeps:
+  - {family: rware, machine: titan, devices: [cpu, cpu, cpu, cpu, cpu]}
+  - {family: jumanji_cleaner_10x10x10a, machine: titan, devices: [0, 1, 2]}
+  - {family: vmas_sampling, machine: titan, devices: [cpu, cpu]}
+  - {family: pogema_lifelong_random_8, machine: europa, devices: [cpu, cpu, cpu]}
+  - {family: smax, machine: europa, devices: [cpu, cpu]}
+  - {family: lbf, machine: europa, devices: [0]}
+  - {family: vmas_dropout, machine: omen, devices: [cpu]}
+  - {family: vmas_dispersion, machine: omen, devices: [cpu]}

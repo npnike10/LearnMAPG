@@ -126,6 +126,31 @@ def test_pogema_update(algorithm, rollout):
         assert logger.stats["advantage_mean"][0][1] == pytest.approx(0.26 if coma else 7 / 5)
 
 
+def test_learned_drmappo_update(rollout):
+    """Check a distinct reward LR on real POGEMA transitions, including padding."""
+    runner, batch = rollout
+    args = settings("drmappo", runner)
+    args.n_agents, args.n_actions, args.state_shape = 2, 5, batch["state"].shape[-1]
+    args.lr, args.lr_R = .0002, .0008
+    args.target_update_interval_or_tau = .01
+    logger = Logger(logging.getLogger(__name__))
+    mac = controllers[args.mac](batch.scheme, batch.groups, args)
+    learner = learners[args.learner](mac, batch.scheme, logger, args)
+
+    original = batch["reward"].clone()
+    learner.train(batch, t_env=5, episode_num=2)
+    assert th.equal(batch["reward"], original)
+    for optimizer, rate, steps in (
+        (learner.rewards_optimiser, args.lr_R, 3),  # Three valid time indices.
+        (learner.agent_optimiser, args.lr, 4),
+        (learner.critic_optimiser, args.lr, 4),
+    ):
+        assert optimizer.param_groups[0]["lr"] == rate
+        assert {state["step"].item() for state in optimizer.state.values()} == {steps}
+    for key in ("rewards_r_loss", "pg_loss", "critic_loss"):
+        assert th.isfinite(th.tensor(logger.stats[key][0][1]))
+
+
 def test_periodic_and_checkpoint_evaluation(tmp_path, monkeypatch):
     args = settings("mappo", "parallel")
     args.local_results_path = str(tmp_path)

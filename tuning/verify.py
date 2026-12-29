@@ -100,7 +100,7 @@ def review(path, final_seeds=(), comparisons=(), sweep_id=None, *, commands=True
           "Maximize paired original team return AUC. No W&B pruning.")
     print(f"Schedule review: {schedules}")
     if effective["action_selector"] == "soft_policies":
-        print("MAPPO evaluation samples actions from the policy.")
+        print(f"{values['tune_algorithm'].upper()} evaluation samples actions from the policy.")
     print("Search distributions")
     for key, dist in spec["parameters"].items():
         if "value" not in dist:
