@@ -25,6 +25,8 @@ def test_batch_prepares_each_reviewed_sweep_once():
     for job in jobs:
         assert job.devices and job.threads == 1
         assert job.spec == config.load(SWEEPS / f"{job.name}.yaml")
+        if job.after:
+            assert job.after == "drmappo_" + job.name.removeprefix("dae_mappo_")
 
 
 @pytest.mark.parametrize("family", FAMILIES)
@@ -50,7 +52,7 @@ def test_dae_sweep_matches_mappo(family):
         k: v for k, v in before.items() if k.startswith("env_args.")}
     common = {k: v for k, v in reference["parameters"].items() if k not in original}
     search = {k: v for k, v in spec["parameters"].items() if k not in fixed}
-    assert search == {**common, "dae_beta": {"values": [.5, .8, .95]}}
+    assert search == {**common, "dae_beta": {"distribution": "uniform", "min": 0, "max": 1}}
 
 
 def test_sampled_beta_and_shared_lr_reach_both_seeds_and_final_commands():
@@ -59,22 +61,22 @@ def test_sampled_beta_and_shared_lr_reach_both_seeds_and_final_commands():
 
     spec = config.load(SWEEPS / "dae_mappo_pogema_lifelong_random_8.yaml")
     sample = dict(config.constants(spec), lr=.0002, entropy_coef=.003, eps_clip=.05,
-                  q_nstep=5, dae_beta=.95)
+                  q_nstep=5, dae_beta=.8731)
     assert config.check_sample(sample) == spec
     with pytest.raises(ValueError, match="dae_beta"):
-        config.check_sample(dict(sample, dae_beta=.9))
+        config.check_sample(dict(sample, dae_beta=1.01))
     for seed in (1000, 2000):
         cmd = config.training_command("python", sample, seed)
         assert cmd[2] == "--config=dae_mappo"
         args, _ = get_config_updates(cmd[5:])
         assert "lr_R" not in args
-        assert (args["lr"], args["dae_beta"], args["seed"], args["test_seed"]) == (.0002, .95, seed, 0)
+        assert (args["lr"], args["dae_beta"], args["seed"], args["test_seed"]) == (.0002, .8731, seed, 0)
     commands = final_commands(sample, [3000, 4000])
     assert len(commands) == 2
     for seed, cmd in zip((3000, 4000), commands):
         args, _ = get_config_updates(shlex.split(cmd)[6:])
         assert (args["lr"], args["dae_beta"], args["seed"], args["test_seed"]) == (
-            .0002, .95, seed, 1_000_000)
+            .0002, .8731, seed, 1_000_000)
 
 
 @pytest.mark.parametrize("key,value,error", [

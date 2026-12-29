@@ -1,0 +1,110 @@
+name: dae_mappo_rware
+project: Marginal-Rewards
+program: tuning/wrapper.py
+command:
+- ${env}
+- ${interpreter}
+- -m
+- tuning.wrapper
+method: random
+metric:
+  name: final_mean_auc
+  goal: maximize
+run_cap: 15
+parameters:
+  config:
+    value: dae_mappo
+  tune_algorithm:
+    value: dae_mappo
+  tune_family:
+    value: rware
+  tune_seed_a:
+    value: 1000
+  tune_seed_b:
+    value: 2000
+  tune_count:
+    value: 15
+  tune_backend:
+    value: journal
+  tune_machine:
+    value: a4000
+  tune_intervals:
+    value: 40
+  tune_min_fraction:
+    value: 0.125
+  tune_max_fraction:
+    value: 0.5
+  tune_reduction_factor:
+    value: 2
+  env-config:
+    value: gymma
+  env_args.key:
+    value: rware:rware-tiny-4ag-v2
+  env_args.time_limit:
+    value: 500
+  parallel_backend:
+    value: subprocess
+  hidden_dim:
+    value: 128
+  target_update_interval_or_tau:
+    value: 0.01
+  epochs:
+    value: 4
+  use_rnn:
+    value: true
+  standardise_rewards:
+    value: true
+  standardise_returns:
+    value: false
+  test_initial:
+    value: true
+  test_final:
+    value: true
+  batch_size_run:
+    value: 10
+  common_reward:
+    value: true
+  reward_scalarisation:
+    value: sum
+  test_greedy:
+    value: true
+  truncation_as_termination:
+    value: false
+  add_value_last_step:
+    value: true
+  save_model:
+    value: false
+  use_wandb:
+    value: true
+  wandb_mode:
+    value: online
+  t_max:
+    value: 40000000
+  test_interval:
+    value: 1000000
+  test_nepisode:
+    value: 100
+  wandb_project:
+    value: Marginal-Rewards
+  lr:
+    distribution: log_uniform_values
+    min: 0.0001
+    max: 0.001
+  entropy_coef:
+    distribution: log_uniform_values
+    min: 0.001
+    max: 0.01
+  q_nstep:
+    values:
+    - 5
+    - 10
+  eps_clip:
+    values:
+    - 0.05
+    - 0.2
+  dae_beta:
+    distribution: uniform
+    min: 0
+    max: 1
+  tune_id:
+    value: 9672a982d16957056e8f8ce4c42c83bff61b9d0695684a5305cc9940f0cdb1b8

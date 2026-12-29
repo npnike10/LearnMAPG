@@ -141,6 +141,11 @@ def show(workspaces):
         print("No local tuning processes detected.")
     for w in workspaces:
         state = w.sweep_id or ("unbound" if w.ready else "setup incomplete")
+        if not w.sweep_id and (w.directory / "batch.id").exists():
+            sid = (w.directory / "batch.id").read_text().strip()
+            state = f"pending {sid}" if sid else "unconfirmed creation"
+            if (w.directory / "queue.log").exists():
+                state += f" | check queue-{w.name} or {w.directory / 'queue.log'}"
         print(f"{w.name} | {w.machine} | {w.revision[:8]} | {state} | "
               f"planned devices {w.devices}")
     return rows

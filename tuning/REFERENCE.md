@@ -16,6 +16,35 @@ and the main checkout's `local.env` automatically. Leave the base Python and its
 packages unchanged during training. Use the same committed revision on all
 hosts preparing a shared plan.
 
+## Review and launch a batch
+
+In tmux on each host, activate the base environment. Replace `a4000` with
+`titan`, `europa` or `omen` as appropriate. Prepare once and review each printed
+`review.yaml` and the adjacent `sweep.yaml`.
+
+```bash
+python -m tuning.launch_batch tuning/batch.dae_mappo.yaml --machine a4000
+```
+
+After review, this **creates the W&B sweeps** and starts or queues their agents.
+Use it in place of separate W&B and workspace start commands.
+
+```bash
+python -m tuning.launch_batch tuning/batch.dae_mappo.yaml --machine a4000 --launch
+```
+
+- Rows without `after` start immediately. Each `after` names one already started,
+  local, same-task journal workspace with identical device slots. The waiting
+  session `queue-<name>` checks every minute. The `tune-<name>` agents start only
+  after the old agents exit and the complete study passes verification.
+- Detach with Ctrl+b then d. Reconnect with `tmux attach -t queue-<name>` or
+  `tmux attach -t tune-<name>`. Check `tmux ls`, `python -m tuning.workspace status`
+  and the workspace's `queue.log`. A host reboot ends tmux sessions.
+- An incomplete predecessor stops the handover for review. The same launch
+  command skips started sweeps, reuses saved IDs and can rearm a stopped waiter.
+  An empty `batch.id` means creation was unconfirmed. Check W&B before any
+  recovery. Never submit a second sweep for the same workspace.
+
 ## Multiple sweeps
 
 For the [learned DRMAPPO batch](batch.drmappo.yaml), run the [checklist](README.md)

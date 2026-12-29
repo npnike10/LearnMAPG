@@ -27,6 +27,9 @@ def instructions(w):
     print("Verification passed. Open the review in your editor or run")
     print(shlex.join(["cat", str(w.directory / "review.yaml")]))
     print(f"W&B configuration: {w.config}")
+    if (w.directory / "batch.json").exists():
+        print("Prepared for a manual batch launch. Use tuning.launch_batch with the reviewed plan.")
+        return
     print("Create once after review")
     print(f'({activation(w)} && python -m wandb sweep --entity "$WANDB_ENTITY" '
           f'--project {PROJECT} "$CFG")')
@@ -100,7 +103,7 @@ def clean_finished():
             print(f"Keeping {w.name}: {exc}")
 
 
-def prepare(plans, *, batch=False):
+def prepare(plans, *, batch=False, show_instructions=True):
     entity = worktrees.team()
     rev = revision()
     if batch:
@@ -121,6 +124,9 @@ def prepare(plans, *, batch=False):
                 raise ValueError(f"{p.name} already exists with other settings or revision. "
                                  "Use status and review it first.")
             if not w.sweep_id:
+                if ((w.directory / "batch.id").exists()
+                        and (w.devices != p.devices or w.threads != p.threads)):
+                    raise ValueError(f"{w.name} has a pending assignment. Keep its allocation.")
                 w.devices = p.devices
                 w.threads = p.threads
                 w.write_review()
@@ -140,8 +146,9 @@ def prepare(plans, *, batch=False):
             current[w.name] = w
             prepared.append(w)
     overview(current.values())
-    for w in prepared:
-        instructions(w)
+    if show_instructions:
+        for w in prepared:
+            instructions(w)
 
 
 def parse(argv):
@@ -195,7 +202,11 @@ def main():
                                       devices=args.devices, name=args.name, match=args.match,
                                       config=args.config)])
             elif args.action == "batch":
-                prepare(plan.batch(args.path, args.machine), batch=True)
+                plans = plan.batch(args.path, args.machine)
+                if any(p.after for p in plans):
+                    raise ValueError("This batch has dependencies. Prepare with python -m "
+                                     "tuning.launch_batch PATH --machine HOST")
+                prepare(plans, batch=True)
             elif args.action == "clean" and args.finished:
                 clean_finished()
             else:
@@ -204,6 +215,8 @@ def main():
                 if not w:
                     raise ValueError(f"Unknown workspace {args.name}. Check status.")
                 if args.action in ("agents", "start"):
+                    if not w.sweep_id and (w.directory / "batch.json").exists():
+                        raise ValueError("Use tuning.launch_batch with the reviewed plan")
                     overview(items.values())
                     agent_commands(w, args.sweep_id, start=args.action == "start")
                 else:

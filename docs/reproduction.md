@@ -3,6 +3,18 @@
 Run commands from the repository root with the relevant dependencies installed.
 Analysis scripts live in `scripts/analysis/`.
 
+## Learned DAE-MAPPO tuning
+
+The [eight DAE-MAPPO sweeps](../tuning/batch.dae_mappo.yaml) use MAPPO's
+tasks, full reference horizons, evaluation schedules, 15 configurations and
+training seeds 1000 and 2000. Selection uses mean original team return AUC.
+The [search space](../tuning/algorithms/dae_mappo.yaml) adds independent
+continuous uniform sampling of `dae_beta` on [0, 1] to MAPPO's four parameters.
+The actor, critic and both recurrent reward models share each sampled learning
+rate. At offset k starting from zero, the difference reward has weight
+β^(k+1) in the target. This weight depends only on the offset within the
+target window. Both models train from the first rollout.
+
 ## Learned DRMAPPO tuning
 
 The [eight DRMAPPO sweeps](../tuning/batch.drmappo.yaml) match MAPPO's

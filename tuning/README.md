@@ -1,5 +1,7 @@
 # Run tuning sweeps
 
+**For the [DAE-MAPPO batch](batch.dae_mappo.yaml)** use [the batch commands](REFERENCE.md#review-and-launch-a-batch) on each host. One manual launch starts or queues that host's reviewed sweeps.
+
 **1. On each training host**, use your main checkout. Start a review session once.
 
 ```bash

@@ -15,6 +15,7 @@ class Plan:
     devices: list
     threads: int
     spec: dict
+    after: str | None = None
 
 
 def identifier(text):
@@ -31,10 +32,13 @@ def device(value):
     raise ValueError(f"Expected a nonnegative GPU number or cpu, got {value!r}")
 
 
-def resolve(algorithm, family, *, machine=None, devices=None, name=None, match=None, config=None):
+def resolve(algorithm, family, *, machine=None, devices=None, name=None, match=None, config=None,
+            after=None):
     """Only an explicit match borrows the task budget from a different algorithm."""
     algorithm, family = identifier(algorithm), identifier(family)
     name = identifier(name or f"{algorithm}_{family}")
+    if after is not None and identifier(after) == name:
+        raise ValueError("A sweep cannot wait for itself")
     source = identifier(match or algorithm)
     if config and match:
         raise ValueError("Choose either a sweep config or a reference algorithm")
@@ -62,7 +66,7 @@ def resolve(algorithm, family, *, machine=None, devices=None, name=None, match=N
         devices = [device(d) for d in devices]
     if len(devices) > spec["run_cap"]:
         raise ValueError(f"More agents than configurations for {name}")
-    return Plan(name, machine, devices, profile["threads"], spec)
+    return Plan(name, machine, devices, profile["threads"], spec, after)
 
 
 def batch(path, machine):
@@ -75,7 +79,8 @@ def batch(path, machine):
     plans = {}
     for row in rows:
         if (not isinstance(row, dict) or not row.get("machine") or not row.get("family")
-                or set(row) - {"algorithm", "family", "machine", "devices", "name", "match", "config"}):
+                or set(row) - {"algorithm", "family", "machine", "devices", "name", "match", "config",
+                               "after"}):
             raise ValueError(f"Invalid sweep row: {row!r}")
         args = {**{k: data[k] for k in ("algorithm", "match") if k in data}, **row}
         if not args.get("algorithm"):
@@ -84,6 +89,9 @@ def batch(path, machine):
         if plan.name in plans:
             raise ValueError(f"Duplicate sweep {plan.name}. Use a unique name per sweep.")
         plans[plan.name] = plan
+    predecessors = [p.after for p in plans.values() if p.after]
+    if set(predecessors).intersection(plans) or len(set(predecessors)) != len(predecessors):
+        raise ValueError("Each queued sweep needs a distinct predecessor outside this batch")
     selected = [p for p in plans.values() if p.machine == machine]
     if not selected:
         raise ValueError(f"No sweeps assigned to {machine} in {path}")

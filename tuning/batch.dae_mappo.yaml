@@ -1,0 +1,12 @@
+# One device per seed pair. Each "after" row reuses its predecessor's allocation.
+algorithm: dae_mappo
+match: mappo
+sweeps:
+  - {family: rware, machine: a4000, devices: [cpu, cpu, cpu, cpu, cpu]}
+  - {family: jumanji_cleaner_10x10x10a, machine: a4000, devices: [0, 1, 2, 3]}
+  - {family: pogema_lifelong_random_8, machine: a4000, devices: [cpu, cpu, cpu]}
+  - {family: smax, machine: a4000, devices: [cpu, cpu]}
+  - {family: vmas_sampling, machine: titan, devices: [cpu, cpu], after: drmappo_vmas_sampling}
+  - {family: lbf, machine: europa, devices: [cpu], after: drmappo_lbf}
+  - {family: vmas_dropout, machine: omen, devices: [cpu], after: drmappo_vmas_dropout}
+  - {family: vmas_dispersion, machine: omen, devices: [cpu], after: drmappo_vmas_dispersion}

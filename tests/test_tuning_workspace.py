@@ -143,7 +143,8 @@ class Api:
         return self
 if __name__ == "__main__":
     spec = yaml.safe_load(Path(os.environ['CFG']).read_text())
-    expected = {"mappo_lbf": "abc123", "mappo_vmas_sampling": "xyz456"}[spec["name"]]
+    expected = {"mappo_lbf": "abc123", "mappo_vmas_sampling": "xyz456",
+                "dae_mappo_lbf": "offline1"}[spec["name"]]
     assert sys.argv[1:] == ["agent", f"example/Marginal-Rewards/{expected}"]
     assert os.environ['CUDA_VISIBLE_DEVICES'] == ''
     assert os.environ['OMP_NUM_THREADS'] == '1'
@@ -300,6 +301,8 @@ def test_batch_after_queues_one_waiter_without_starting_agents(repo, fake_tmux):
     assert queued.count("new-session") == 1 and "queue-dae_mappo_lbf" in queued
     assert f"tuning.wait_for_sweep {previous.name} {target.name} {created.name}" in queued
     assert "wandb agent" not in queued
+    assert "tuning.launch_batch" in cli(repo, "start", "dae_mappo_lbf", created.name, ok=False)
+    assert f"pending {created.name}" in cli(repo, "status")
     launch_batch(repo, "--launch")
     assert fake_tmux.read_text() == windows
     assert list((repo / "sweeps").iterdir()) == [created]
@@ -510,6 +513,42 @@ def completed_study(repo, family, sweep):
     trials = storage.read_study(study_name=study_name, journal_dir=journal_dir)
     winner = best.select_winner(spec, trials)
     best.save_best(repo, spec, sweep, winner["metadata"])
+
+
+@pytest.mark.skipif(not shutil.which("tmux"), reason="tmux required for session test")
+def test_completed_journal_hands_over_through_real_tmux(repo, monkeypatch):
+    """Exercise the full path in a private server with a local W&B test double."""
+    pytest.importorskip("optuna")
+    with tempfile.TemporaryDirectory() as socket_dir:
+        monkeypatch.setenv("TMUX_TMPDIR", socket_dir)
+        try:
+            cli(repo, "mappo", "lbf", "--machine", "titan", "--devices", "cpu")
+            cli(repo, "start", "mappo_lbf", "abc123")
+            completed_study(repo, "lbf", "abc123")
+            (repo / "done").touch()
+            for _ in range(80):
+                if subprocess.run(["tmux", "has-session", "-t", "=tune-mappo_lbf"],
+                                  capture_output=True).returncode != 0:
+                    break
+                time.sleep(.1)
+            (repo / "batch.yaml").write_text(
+                "algorithm: dae_mappo\nmatch: mappo\nsweeps:\n"
+                "  - {family: lbf, machine: titan, devices: [cpu], after: mappo_lbf}\n")
+            launch_batch(repo)
+            launch_batch(repo, "--launch")
+            directory = repo / "results/tuning/workspaces" / tree(repo, "dae_mappo_lbf").name
+            for _ in range(140):
+                if len(list((repo / "wandb").glob("*"))) == 2:
+                    break
+                time.sleep(.1)
+            assert sorted(p.read_text() for p in (repo / "wandb").glob("*")) == [
+                "abc123", "offline1"], (directory / "queue.log").read_text()
+            assert config.load(directory / "workspace.json")["started"]
+            launch_batch(repo, "--launch")
+            assert len(list((repo / "sweeps").iterdir())) == 1
+        finally:
+            subprocess.run(["tmux", "-S", f"{socket_dir}/tmux-{os.getuid()}/default",
+                            "kill-server"], capture_output=True)
 
 
 def test_auto_cleanup_preserves_data_and_skips_incomplete(repo, fake_tmux):
