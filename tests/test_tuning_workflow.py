@@ -71,7 +71,11 @@ def test_two_children_per_trial_to_winner(monkeypatch, tmp_path, algorithm):
         run = parent(spec, i)
         if algorithm == "drmappo":
             run.config["lr_R"] = .005 / (i + 1)
+            run.config["grad_norm_"] = 1  # W&B returns an integer for this fixed float.
         result = wrapper.execute(run)
+        if algorithm == "drmappo":
+            assert type(result["metadata"]["params"]["grad_norm_"]) is float
+            assert type(run.config["grad_norm_"]) is int
         records.append(result)
         child_ids.update(run.summary["seed_run_ids"])
         assert [e["evaluation_index"] for e in run.events if "evaluation_index" in e] == [

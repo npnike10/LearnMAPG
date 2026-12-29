@@ -1,11 +1,13 @@
 """Check the reviewed learned DRMAPPO batch offline against its MAPPO references."""
 
+from copy import deepcopy
 import shlex
+from types import SimpleNamespace
 
 import pytest
 from sacred.arg_parser import get_config_updates
 
-from tuning import config, plan, verify
+from tuning import check_assignment, config, plan, verify
 
 
 SWEEPS = config.HERE / "sweeps"
@@ -46,6 +48,47 @@ def test_matched_batch(host, devices):
         common = {k: v for k, v in reference["parameters"].items() if k not in original}
         search = {k: v for k, v in job.spec["parameters"].items() if k not in fixed}
         assert search == {**common, "lr_R": dict(distribution="log_uniform_values", min=.0001, max=.005)}
+
+
+@pytest.mark.parametrize("path", sorted(SWEEPS.glob("drmappo_*.yaml")), ids=lambda path: path.stem)
+def test_wandb_integral_float_roundtrip(path):
+    spec = config.load(path)
+    remote = deepcopy(spec)
+    remote["parameters"]["grad_norm_"]["value"] = 1  # W&B serialized the reviewed 1.0.
+    check_assignment.check(SimpleNamespace(config=remote, state="PENDING"), spec)
+    sample = dict(config.constants(remote), lr=.0002, lr_R=.0025, entropy_coef=.004, q_nstep=5, eps_clip=.2)
+    assert config.canonical(config.check_sample(sample)) == config.canonical(spec)
+    # The reviewed file and its identity are still checked exactly.
+    with pytest.raises(ValueError, match="Sweep differs"):
+        verify.verify(remote)
+
+
+@pytest.mark.parametrize("key,value", [
+    ("grad_norm_", True), ("grad_norm_", "1"), ("grad_norm_", 2), ("grad_norm_", 1.0000001),
+    ("test_initial", 1), ("batch_size_run", 10.0), ("tune_id", "stale"),
+])
+def test_reject_other_wandb_changes(key, value):
+    spec = config.load(SWEEPS / "drmappo_vmas_dropout.yaml")
+    remote = deepcopy(spec)
+    remote["parameters"][key]["value"] = value
+    with pytest.raises(ValueError, match=key):
+        check_assignment.check(SimpleNamespace(config=remote, state="PENDING"), spec)
+    sample = dict(config.constants(remote), lr=.0002, lr_R=.0025, entropy_coef=.004, q_nstep=5, eps_clip=.2)
+    with pytest.raises(ValueError, match=key):
+        config.check_sample(sample)
+
+
+@pytest.mark.parametrize("key,change", [
+    ("grad_norm_", {"value": 1, "values": [1, 2]}),
+    ("lr_R", {"distribution": "log_uniform_values", "min": .0001, "max": .01}),
+    ("q_nstep", {"values": [5.0, 10]}),
+])
+def test_reject_altered_parameter_definitions(key, change):
+    spec = config.load(SWEEPS / "drmappo_vmas_dropout.yaml")
+    remote = deepcopy(spec)
+    remote["parameters"][key] = change
+    with pytest.raises(ValueError, match=key):
+        check_assignment.check(SimpleNamespace(config=remote, state="PENDING"), spec)
 
 
 def test_reward_rate_survives_both_seeds_and_final_commands():

@@ -3,7 +3,7 @@
 import os
 import sys
 
-from .config import PROJECT, canonical, load
+from .config import PROJECT, canonical, load, matches_fixed
 from .verify import verify
 
 
@@ -16,8 +16,23 @@ def check_storage():
 def check(sweep, spec):
     values, _ = verify(spec)
     remote = sweep.config
-    if "early_terminate" in remote or canonical({k: remote.get(k) for k in spec}) != canonical(spec):
-        raise ValueError("This W&B sweep ID is for a different reviewed configuration")
+    mismatch = "This W&B sweep ID is for a different reviewed configuration"
+    if "early_terminate" in remote:
+        raise ValueError(f"{mismatch}: early_terminate")
+    for key, expected in spec.items():
+        if key != "parameters" and canonical(remote.get(key)) != canonical(expected):
+            raise ValueError(f"{mismatch}: {key}")
+    params = remote.get("parameters")
+    if not isinstance(params, dict) or params.keys() != spec["parameters"].keys():
+        raise ValueError(f"{mismatch}: parameter names")
+    for key, expected in spec["parameters"].items():
+        actual = params[key]
+        if "value" in expected and isinstance(actual, dict) and set(actual) == {"value"}:
+            valid = matches_fixed(actual["value"], expected["value"])
+        else:
+            valid = canonical(actual) == canonical(expected)
+        if not valid:
+            raise ValueError(f"{mismatch}: parameters.{key}")
     if str(sweep.state).upper() in {"FINISHED", "CANCELED", "CANCELLED", "CRASHED", "PAUSED"}:
         raise ValueError(f"W&B reports {sweep.state}. Review the sweep before starting agents.")
     if values["tune_backend"] == "postgresql":

@@ -10,7 +10,7 @@ import uuid
 import optuna
 
 from .best import save_best, select_winner
-from .config import METRIC, PROJECT, ROOT, RUNG_INDICES, check_sample, revision, training_command
+from .config import METRIC, PROJECT, ROOT, RUNG_INDICES, check_sample, constants, revision, training_command
 from .pair import run_pair
 from .scoring import score_pair
 from .storage import read_study, run_trial
@@ -45,6 +45,8 @@ def child_environment(parent, run_id, seed):
 def execute(parent):
     values = dict(parent.config)
     spec = check_sample(values)
+    # Restore reviewed scalar types for Sacred and the trial record after validation.
+    values.update(constants(spec))
     if parent.project != PROJECT or not parent.entity:
         raise ValueError(f"Require a W&B entity and project {PROJECT}")
     machine = os.environ.get("TUNING_MACHINE")

@@ -209,6 +209,13 @@ def constants(spec):
     return {k: v["value"] for k, v in spec["parameters"].items() if "value" in v}
 
 
+def matches_fixed(value, expected):
+    """W&B can return a reviewed integral float such as 1.0 as the integer 1."""
+    if type(expected) is float and type(value) is int:
+        return value == expected
+    return canonical(value) == canonical(expected)
+
+
 def check_sample(values):
     spec, _ = rebuild(values)
     if set(values) != set(spec["parameters"]):
@@ -216,7 +223,7 @@ def check_sample(values):
     for key, dist in spec["parameters"].items():
         value = values[key]
         if "value" in dist:
-            valid = canonical(value) == canonical(dist["value"])
+            valid = matches_fixed(value, dist["value"])
         elif "values" in dist:
             valid = canonical(value) in {canonical(v) for v in dist["values"]}
         else:
