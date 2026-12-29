@@ -121,12 +121,24 @@ FAKE_WANDB = """
 import json, os, sys, time
 from pathlib import Path
 import yaml
+created = Path(os.environ["FAKE_WANDB_SWEEPS"])
+def sweep(sweep, entity, project):
+    assert (entity, project) == ("example", "Marginal-Rewards")
+    created.mkdir(exist_ok=True)
+    sid = "offline" + str(len(list(created.iterdir())) + 1)
+    (created / sid).write_text(json.dumps(sweep))
+    return sid
 class Api:
     def sweep(self, path):
         assert path.startswith("example/Marginal-Rewards/")
-        self.config = yaml.safe_load(Path(os.environ['CFG']).read_text())
+        sid = path.split("/")[-1]
+        if sid.startswith("offline"):
+            self.config = json.loads((created / sid).read_text())
+        else:
+            self.config = yaml.safe_load(Path(os.environ['CFG']).read_text())
         if path.endswith("/wrong"):
             self.config["run_cap"] = -1
+        self.runs = []
         self.state = "RUNNING"
         return self
 if __name__ == "__main__":
@@ -174,6 +186,7 @@ def repo(tmp_path, monkeypatch):
         monkeypatch.delenv(key, raising=False)
     root = tmp_path / "main checkout"
     root.mkdir()
+    monkeypatch.setenv("FAKE_WANDB_SWEEPS", str(root / "sweeps"))
     for name in ("tuning", "src/config"):
         shutil.copytree(config.ROOT / name, root / name, ignore=shutil.ignore_patterns("__pycache__"))
     for name in (".gitignore", "local.env.example"):
@@ -200,7 +213,15 @@ def repo(tmp_path, monkeypatch):
 def fake_tmux(repo, monkeypatch):
     """Record window requests without running any of the commands in them."""
     tmux = repo / "tmux"
-    tmux.write_text('#!/bin/sh\n[ "$1" = list-sessions ] || echo "$@" >> windows\n')
+    tmux.write_text("""#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+if [ "$1" = list-sessions ]; then cat sessions 2>/dev/null; exit; fi
+echo "$@" >> windows
+if [ "$1" = new-session ]; then
+    while [ "$#" -gt 1 ] && [ "$1" != -s ]; do shift; done
+    echo "$2" >> sessions
+fi
+""")
     tmux.chmod(0o700)
     monkeypatch.setenv("PATH", str(repo) + os.pathsep + os.environ["PATH"])
     return repo / "windows"
@@ -213,6 +234,75 @@ def prepare(repo):
 def tree(repo, name="mappo_lbf"):
     only, = (repo / "results-worktrees").glob(name + "-*")
     return only
+
+
+def launch_batch(repo, *args, ok=True):
+    return run(repo, sys.executable, "-B", "-m", "tuning.launch_batch",
+               "batch.yaml", "--machine", "titan", *args, ok=ok)
+
+
+def test_batch_review_then_launch_once_per_local_row(repo, fake_tmux):
+    output = launch_batch(repo)
+    states = repo / "results/tuning/workspaces"
+    reviews = list(states.glob("*/review.yaml"))
+    assert len(reviews) == 2 and all(str(p) in output for p in reviews)
+    assert not fake_tmux.exists() and not (repo / "sweeps").exists()
+    launch_batch(repo, "--launch")
+    windows = fake_tmux.read_text()
+    assert windows.count("new-session") == 2 and windows.count("new-window") == 1
+    for name, slots in (("mappo_lbf", 2), ("mappo_vmas_sampling", 1)):
+        state = states / tree(repo, name).name
+        manifest = config.load(state / "workspace.json")
+        sid = manifest["sweep_id"]
+        assert manifest["started"] and f"tune-{name}" in windows
+        assert windows.count(f"TUNING_SWEEP_ID={sid} python -m wandb agent") == slots
+        assert config.load(repo / "sweeps" / sid) == config.load(state / "sweep.yaml")
+    launch_batch(repo, "--launch")
+    assert fake_tmux.read_text() == windows
+    assert len(list((repo / "sweeps").iterdir())) == 2
+
+
+def test_batch_rejects_changed_review_and_uncertain_creation(repo, fake_tmux):
+    launch_batch(repo)
+    states = repo / "results/tuning/workspaces"
+    first = states / tree(repo).name
+    second = states / tree(repo, "mappo_vmas_sampling").name
+    review = second / "review.yaml"
+    original = review.read_bytes()
+    review.write_bytes(original + b"# changed after preparation\n")
+    assert "Review changed" in launch_batch(repo, "--launch", ok=False)
+    assert not fake_tmux.exists() and not (repo / "sweeps").exists()
+    review.write_bytes(original)
+    (first / "batch.id").touch()  # Request sent, response lost.
+    assert "Unconfirmed creation" in launch_batch(repo, "--launch", ok=False)
+    assert not fake_tmux.exists() and not (repo / "sweeps").exists()
+
+
+def test_batch_after_queues_one_waiter_without_starting_agents(repo, fake_tmux):
+    cli(repo, "drmappo", "lbf", "--machine", "titan", "--devices", "cpu")
+    cli(repo, "start", "drmappo_lbf", "abc123")
+    before = fake_tmux.read_text()
+    (repo / "batch.yaml").write_text(
+        "algorithm: dae_mappo\nmatch: mappo\nsweeps:\n"
+        "  - {family: lbf, machine: titan, devices: [cpu], after: drmappo_lbf}\n")
+    assert "tuning.launch_batch" in cli(repo, "batch", "batch.yaml", "--machine", "titan", ok=False)
+    launch_batch(repo)
+    assert fake_tmux.read_text() == before and not (repo / "sweeps").exists()
+    launch_batch(repo, "--launch")
+    previous, target = tree(repo, "drmappo_lbf"), tree(repo, "dae_mappo_lbf")
+    state = repo / "results/tuning/workspaces" / target.name
+    created, = (repo / "sweeps").iterdir()
+    assert config.load(created) == config.load(state / "sweep.yaml")
+    manifest = config.load(state / "workspace.json")
+    assert not manifest["started"] and not manifest["sweep_id"]
+    windows = fake_tmux.read_text()
+    queued = windows.removeprefix(before)
+    assert queued.count("new-session") == 1 and "queue-dae_mappo_lbf" in queued
+    assert f"tuning.wait_for_sweep {previous.name} {target.name} {created.name}" in queued
+    assert "wandb agent" not in queued
+    launch_batch(repo, "--launch")
+    assert fake_tmux.read_text() == windows
+    assert list((repo / "sweeps").iterdir()) == [created]
 
 
 def test_setup_failure_precedes_checkout(repo):
