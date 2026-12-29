@@ -17,7 +17,7 @@ python -m tuning.workspace mappo vmas_sampling --machine titan --devices 0 1
 python -m tuning.workspace batch tuning/batch.drmappo.yaml --machine titan
 ```
 
-**3. Review** the device load and run the printed `cat` command for each sweep. Check the YAML and verification output. Preparation starts nothing.
+**3. Review** the device load and open each printed `review.yaml` in your editor. W&B uses the adjacent `sweep.yaml`. Preparation starts nothing.
 
 **4. Create and start each sweep yourself.** Run its printed W&B command once, including the parentheses. Paste the short ID from the W&B link into the printed `start` command. It opens one tmux window per agent in a new session.
 

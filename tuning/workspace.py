@@ -24,8 +24,9 @@ def instructions(w):
     if w.sweep_id:
         print(f"Already assigned {w.sweep_id}. Do not create a second sweep.")
         return
-    print("Review the YAML and verification output")
-    print(shlex.join(["cat", str(w.config), str(w.directory / "review.txt")]))
+    print("Verification passed. Open the review in your editor or run")
+    print(shlex.join(["cat", str(w.directory / "review.yaml")]))
+    print(f"W&B configuration: {w.config}")
     print("Create once after review")
     print(f'({activation(w)} && python -m wandb sweep --entity "$WANDB_ENTITY" '
           f'--project {PROJECT} "$CFG")')
@@ -119,8 +120,10 @@ def prepare(plans, *, batch=False):
                     or (w.sweep_id and w.devices != p.devices)):
                 raise ValueError(f"{p.name} already exists with other settings or revision. "
                                  "Use status and review it first.")
-            if not w.sweep_id and w.devices != p.devices:
+            if not w.sweep_id:
                 w.devices = p.devices
+                w.threads = p.threads
+                w.write_review()
                 w.save()
             prepared.append(w)
         elif any(x.removed and x.name == p.name and x.sweep_id and x.ready

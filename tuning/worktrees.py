@@ -134,10 +134,14 @@ class Workspace:
             TUNING_VENV=self.venv, TUNING_ENTITY=self.entity, TUNING_REVISION=self.revision,
             TUNING_PROTOCOL=constants(spec)["tune_id"],
             TUNING_CONFIG_HASH=hashlib.sha256(self.config.read_bytes()).hexdigest()))
-        with (self.directory / "review.txt").open("w") as out:
-            self.run('python -m tuning.verify "$CFG" --review-only', stdout=out)
+        self.write_review()
         self.ready = True
         self.save()
+
+    def write_review(self):
+        # The plan can override the machine defaults even before the first assignment.
+        allocation = dict(machine=self.machine, devices=self.devices, threads=self.threads)
+        self.run("python -m tuning.review", input=json.dumps(allocation), text=True)
 
     def run(self, command, **kwargs):
         # Run checks under the pinned interpreter. Never create a sweep here.

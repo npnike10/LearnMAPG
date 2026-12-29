@@ -50,6 +50,13 @@ same ID when restarting any of its agents.
 
 ### Start and reconnect
 
+Open `review.yaml` in your editor for the verified settings, search ranges,
+evaluation and pruning steps, and the agent and seed counts on this host.
+The `overrides` section compares EPyMARL defaults with the settings used.
+An `inherit` device keeps the shell's GPU visibility. To change the allocation,
+update the plan and prepare again before starting. The review is for reading only.
+W&B receives `sweep.yaml`. Older workspaces keep their original `review.txt`.
+
 After you review and create the sweep, run the printed command, for example
 `python -m tuning.workspace start mappo_vmas_sampling YOUR_ID`.
 It checks the W&B configuration and devices, then opens session

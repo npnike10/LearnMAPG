@@ -58,13 +58,23 @@ def agent_environment(machine, device, threads):
                 MKL_NUM_THREADS=str(threads))
 
 
-def review(path, final_seeds=(), comparisons=(), sweep_id=None, *, commands=True):
+def checked_sweep(path, final_seeds=(), comparisons=()):
+    """Run the same checks for terminal output and pinned workspace reviews."""
     spec = load(path)
     values, base = verify(spec, final_seeds)
     for other in comparisons:
         compare(values, verify(load(other), final_seeds)[0])
     if os.getenv("WANDB_PROJECT") not in (None, "", PROJECT):
         raise ValueError(f"Conflicting WANDB_PROJECT. Source local.env with WANDB_PROJECT={PROJECT}.")
+    if values["tune_backend"] == "postgresql":
+        url = os.getenv("TUNING_STORAGE_URL")
+        if url and not url.startswith(("postgresql://", "postgresql+psycopg://")):
+            raise ValueError("TUNING_STORAGE_URL must point to PostgreSQL")
+    return spec, values, base
+
+
+def review(path, final_seeds=(), comparisons=(), sweep_id=None, *, commands=True):
+    spec, values, base = checked_sweep(path, final_seeds, comparisons)
     if sweep_id and not sweep_id.isalnum():
         raise ValueError("Pass only the W&B sweep ID")
     t = values["t_max"]
@@ -117,9 +127,6 @@ def review(path, final_seeds=(), comparisons=(), sweep_id=None, *, commands=True
         print("Set WANDB_ENTITY before launch.")
     preflight = ""
     if values["tune_backend"] == "postgresql":
-        url = os.getenv("TUNING_STORAGE_URL")
-        if url and not url.startswith(("postgresql://", "postgresql+psycopg://")):
-            raise ValueError("TUNING_STORAGE_URL must point to PostgreSQL")
         print("All machines require the same private TUNING_STORAGE_URL (PostgreSQL).")
         preflight = "python -m tuning.check_assignment --storage-only && "
     else:

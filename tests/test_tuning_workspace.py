@@ -222,10 +222,22 @@ def test_setup_failure_precedes_checkout(repo):
 
 
 def test_rebalance_before_sweep_and_reject_invalid_start(repo):
-    prepare(repo)
+    output = prepare(repo)
     original = tree(repo)
+    state = repo / "results/tuning/workspaces" / original.name
+    path = state / "review.yaml"
+    assert str(path) in output and "review.txt" not in output
+    assert not (state / "review.txt").exists()
+    before = (state / "sweep.yaml").read_bytes()
+    review = config.load(path)
+    assert review["machine"]["devices"] == ["cpu", "cpu"]
+    assert review["machine"]["concurrent_agents"] == 2
+    assert review["machine"]["concurrent_seed_processes"] == 4
+    assert review["provenance"]["revision"] == run(original, "git", "rev-parse", "HEAD").strip()
     out = cli(repo, "mappo", "lbf", "--machine", "titan", "--devices", "2", "2")
     assert "Device 2: 2 planned agents" in out and tree(repo) == original
+    assert config.load(path)["machine"]["devices"] == [2, 2]
+    assert (state / "sweep.yaml").read_bytes() == before
     assert "short W&B sweep ID" in cli(repo, "start", "mappo_lbf", "wrong/id", ok=False)
     assert not (repo / "wandb").exists()
 
@@ -264,6 +276,9 @@ def test_distributed_preflight_precedes_assignment(repo, fake_tmux):
     (repo / "shared.yaml").write_text(yaml.safe_dump(spec))
     cli(repo, "mappo", "lbf", "--config", "shared.yaml", "--machine", "titan", "--devices", "cpu")
     state = repo / "results/tuning/workspaces" / tree(repo).name
+    allocation = config.load(state / "review.yaml")["machine"]
+    assert allocation["name"] == "titan" and allocation["storage"] == "postgresql"
+    assert allocation["devices"] == ["cpu"]
     assert "TUNING_STORAGE_URL" in cli(repo, "start", "mappo_lbf", "abc123", ok=False)
     assert not json.loads((state / "workspace.json").read_text())["sweep_id"]
     assert not fake_tmux.exists() and not (repo / "wandb").exists()
